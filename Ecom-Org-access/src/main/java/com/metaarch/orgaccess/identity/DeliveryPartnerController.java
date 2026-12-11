@@ -16,7 +16,6 @@ import com.metaarch.orgaccess.customer.CustomerAuthService;
 
 @RestController
 @RequestMapping("/api/delivery-partners")
-@PreAuthorize("hasAnyRole('STORE_MANAGER','LOCATION_ADMIN','SUPER_ADMIN')")
 public class DeliveryPartnerController {
   private final JdbcTemplate jdbc;
   private final UserAccountRepository users;
@@ -53,7 +52,7 @@ public class DeliveryPartnerController {
         m.store_id AS storeId, m.store_name AS store, m.store_location AS storeLocation,
         m.store_address AS storeAddress, m.location_id AS location
       FROM users u JOIN memberships m ON m.user_id=u.id JOIN roles r ON r.id=m.role_id
-      WHERE r.name='DELIVERY_PARTNER' ORDER BY u.display_name
+      WHERE r.name='DELIVERY_PARTNER' AND COALESCE(u.status,'') <> 'Removed' ORDER BY u.display_name
       """).stream().filter(row -> allowed(auth, (String)row.get("storeId"), (String)row.get("location"))).toList();
   }
   public record CreateRequest(
@@ -65,10 +64,11 @@ public class DeliveryPartnerController {
       @NotNull Boolean active, @Size(max=100) String storeId, @Size(max=100) String location) {}
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @PreAuthorize("hasAnyRole('STORE_MANAGER','LOCATION_ADMIN')")
   @Transactional
   public Map<String,Object> create(@Valid @RequestBody CreateRequest request, Authentication auth) {
-    boolean locationAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_LOCATION_ADMIN"));
+    List<Membership> membershipsForActor = scope(auth);
+    boolean locationAdmin = membershipsForActor.stream().anyMatch(m -> "LOCATION_ADMIN".equals(m.getRole().getName())
+        && "metaarch-commerce".equalsIgnoreCase(m.getOrganizationId()));
     Membership assignment;
     if (locationAdmin) {
       Membership locationScope = scope(auth).stream().filter(m -> "LOCATION_ADMIN".equals(m.getRole().getName())
@@ -82,7 +82,8 @@ public class DeliveryPartnerController {
           .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
               "Choose a store assigned within your location."));
     } else {
-      assignment = scope(auth).stream().filter(m -> "STORE_MANAGER".equals(m.getRole().getName())
+      assignment = membershipsForActor.stream().filter(m -> "STORE_MANAGER".equals(m.getRole().getName())
+          && "metaarch-commerce".equalsIgnoreCase(m.getOrganizationId())
           && m.getStoreId()!=null && !m.getStoreId().isBlank())
           .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,"No store is assigned to this manager."));
     }
@@ -132,5 +133,75 @@ public class DeliveryPartnerController {
     user.setEnabled(nextEnabled); user.setStatus(nextEnabled?"Active":"Inactive");
     users.saveAndFlush(user);
     return list(auth).stream().filter(row -> id.toString().equals(row.get("id"))).findFirst().orElseThrow();
+  }
+
+  public record UpdateRequest(
+      @NotBlank @Size(max=180) String name,
+      @NotBlank @Pattern(regexp="[+0-9 ()-]{7,30}") String mobile,
+      @NotBlank @Email @Size(max=255) String email,
+      @NotBlank @Size(max=40) String vehicleType,
+      @NotBlank @Size(max=40) String vehicleNumber,
+      @NotBlank @Size(max=60) String licenceNumber,
+      @Size(max=700) String address) {}
+
+  @PutMapping("/{id}")
+  @Transactional
+  public Map<String,Object> update(@PathVariable Long id, @Valid @RequestBody UpdateRequest request, Authentication auth) {
+    if (list(auth).stream().noneMatch(row -> id.toString().equals(row.get("id"))))
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Delivery partner not found in your assigned scope.");
+    UserAccount user=users.findById(id).orElseThrow();
+    String email=request.email().trim().toLowerCase(java.util.Locale.ROOT);
+    String mobile=CustomerAuthService.mobile(request.mobile());
+    String mobileDigits=mobile.replaceAll("\\D","");
+    String localDigits=mobileDigits.startsWith("91")?mobileDigits.substring(2):mobileDigits;
+    if(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(email)=? AND id<>?",Integer.class,email,id)>0)
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"This email is already registered.");
+    if(jdbc.queryForObject("SELECT COUNT(*) FROM customer_contact_claims WHERE contact=? AND user_id<>?",Integer.class,"email:"+email,id)>0)
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"This email is already registered.");
+    if(jdbc.queryForObject("SELECT COUNT(*) FROM customer_contact_claims WHERE contact IN (?,?) AND user_id<>?",Integer.class,
+        "mobile:"+mobileDigits,"mobile:"+localDigits,id)>0)
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"This mobile number is already registered.");
+    user.setDisplayName(request.name().trim()); user.setMobile(mobile); user.setEmail(email);
+    user.setVehicleType(request.vehicleType().trim()); user.setVehicleNumber(request.vehicleNumber().trim());
+    user.setLicenceNumber(request.licenceNumber().trim()); user.setAddress(request.address());
+    users.saveAndFlush(user);
+    int emailClaim=jdbc.update("UPDATE customer_contact_claims SET contact=? WHERE user_id=? AND contact LIKE 'email:%'","email:"+email,id);
+    if(emailClaim==0) jdbc.update("INSERT INTO customer_contact_claims (contact,user_id) VALUES (?,?)","email:"+email,id);
+    int mobileClaim=jdbc.update("UPDATE customer_contact_claims SET contact=? WHERE user_id=? AND contact LIKE 'mobile:%'","mobile:"+mobileDigits,id);
+    if(mobileClaim==0) jdbc.update("INSERT INTO customer_contact_claims (contact,user_id) VALUES (?,?)","mobile:"+mobileDigits,id);
+    jdbc.update("INSERT INTO audit_logs (actor,action,target) VALUES (?,?,?)",auth.getName(),"UPDATE_DELIVERY_PARTNER",user.getUsername());
+    return list(auth).stream().filter(row -> id.toString().equals(row.get("id"))).findFirst().orElseThrow();
+  }
+
+  public record PasswordResetRequest(@NotBlank @Size(min=8,max=100) String newPassword) {}
+
+  @PostMapping("/{id}/password-reset")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Transactional
+  public void resetPassword(@PathVariable Long id, @Valid @RequestBody PasswordResetRequest request, Authentication auth) {
+    if (list(auth).stream().noneMatch(row -> id.toString().equals(row.get("id"))))
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Delivery partner not found in your assigned scope.");
+    UserAccount user=users.findById(id).orElseThrow();
+    user.setPasswordHash(passwords.encode(request.newPassword()));
+    user.incrementTokenVersion();
+    users.saveAndFlush(user);
+    jdbc.update("INSERT INTO audit_logs (actor,action,target) VALUES (?,?,?)",auth.getName(),"RESET_DELIVERY_PARTNER_PASSWORD",user.getUsername());
+  }
+
+  @DeleteMapping("/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  @Transactional
+  public void remove(@PathVariable Long id, Authentication auth) {
+    if (list(auth).stream().noneMatch(row -> id.toString().equals(row.get("id"))))
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery partner not found.");
+    UserAccount user = users.findById(id).orElseThrow();
+    user.setEnabled(false);
+    user.setLocked(true);
+    user.setStatus("Removed");
+    user.incrementTokenVersion();
+    users.saveAndFlush(user);
+    jdbc.update("INSERT INTO audit_logs (actor, action, target) VALUES (?, ?, ?)",
+        auth.getName(), "REMOVE_DELIVERY_PARTNER", user.getUsername());
   }
 }

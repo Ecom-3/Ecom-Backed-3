@@ -61,7 +61,13 @@ public class CatalogAccess {
       }).orElse(false);
     }
     return locationAdmin(auth) && productId != null
-        && products.findById(productId).map(product -> inLocation(auth, product.getOwnerLocation())).orElse(false);
+        && products.findById(productId).map(product -> {
+          if (product.isGlobalProduct()) return false;
+          if (inLocation(auth, product.getOwnerLocation())) return true;
+          List<com.metaarch.catalog.storeproduct.StoreProduct> assignments = storeProducts.findByProductId(productId);
+          return !assignments.isEmpty() && assignments.stream()
+              .allMatch(assignment -> canManageStore(auth, assignment.getStoreId()));
+        }).orElse(false);
   }
 
   public boolean canCreateProduct(Authentication auth, com.metaarch.catalog.product.ProductRequest request) {

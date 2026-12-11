@@ -61,12 +61,15 @@ public class CustomerAuthService {
       throw new ResponseStatusException(BAD_REQUEST,"Enter a valid Gmail address ending in @gmail.com.");
   }
   public void rate(String key,int limit) {
+    rate(key, limit, 900);
+  }
+  public void rate(String key,int limit,int windowSeconds) {
     Boolean allowed=tx.execute(status -> {
       db.update("INSERT IGNORE INTO auth_rate_limits(rate_key,window_start,attempts) VALUES(?,CURRENT_TIMESTAMP(6),0)",key);
       Map<String,Object> row=db.queryForMap("SELECT * FROM auth_rate_limits WHERE rate_key=? FOR UPDATE",key);
       Instant start=((Timestamp)row.get("window_start")).toInstant();
       int count=((Number)row.get(ATTEMPTS)).intValue();
-      if (start.plusSeconds(900).isBefore(Instant.now())) { count=0; start=Instant.now(); }
+      if (windowSeconds <= 0 || start.plusSeconds(windowSeconds).isBefore(Instant.now())) { count=0; start=Instant.now(); }
       db.update("UPDATE auth_rate_limits SET attempts=?,window_start=? WHERE rate_key=?",count+1,Timestamp.from(start),key);
       return count<limit;
     });

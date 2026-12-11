@@ -308,6 +308,8 @@ class IdentityServiceTest {
     when(users.existsByEmailIgnoreCase("new-manager@example.test")).thenReturn(false);
     when(customerDb.queryForObject(anyString(), eq(Integer.class), eq("email:new-manager@example.test"))).thenReturn(0);
     when(roles.findByName("STORE_MANAGER")).thenReturn(Optional.of(managerRole));
+    when(roles.findByNameForUpdate("STORE_MANAGER")).thenReturn(Optional.of(managerRole));
+    when(memberships.findStoreManagersForUpdate("store-sr-nagar", "STORE_MANAGER")).thenReturn(List.of());
     when(passwordEncoder.encode("ValidPass123")).thenReturn("encoded");
     when(users.save(any(UserAccount.class))).thenAnswer(invocation -> invocation.getArgument(0));
 

@@ -249,10 +249,10 @@ function Start-Dependencies {
                 Set-Content -Path $dependencyMysqlMarker -Value "MySQL80"
             }
             Write-Host "Waiting for ${MysqlHost}:$MysqlPort..."
-            if (-not (Wait-LocalPort -HostName $MysqlHost -Port ([int]$MysqlPort) -Name "MySQL")) { throw "MySQL Server is required and must be running on localhost:3306." }
+            if (-not (Wait-LocalPort -HostName $MysqlHost -Port ([int]$MysqlPort) -Name "MySQL")) { throw "MySQL Server is required and must be running on ${MysqlHost}:$MysqlPort." }
             Write-Host "MySQL is ready."
         } else {
-            throw "MySQL Server is required and must be running on localhost:3306."
+            throw "MySQL Server is required and must be running on ${MysqlHost}:$MysqlPort."
         }
     }
 
@@ -412,6 +412,17 @@ function Resolve-ServiceList {
     return @($result | Select-Object -Unique)
 }
 
+function Test-CurrentUserAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    return ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Quote-ProcessArgument {
+    param([string]$Value)
+    if ($Value -match '[\s"]') { return '"' + $Value.Replace('"','\"') + '"' }
+    return $Value
+}
+
 function Stop-LocalService {
     param([string]$Name)
 
@@ -422,6 +433,7 @@ function Stop-LocalService {
     }
 
     $pidValue = (Get-Content -Path $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
+    $servicePort = if ($servicePorts.ContainsKey($Name)) { $servicePorts[$Name] } elseif ($Name -eq 'Ecom-frontend') { 55173 } else { 0 }
     if ($pidValue -and $pidValue -match '^\d+$') {
         $process = Get-Process -Id ([int]$pidValue) -ErrorAction SilentlyContinue
         if ($process) {
@@ -430,12 +442,46 @@ function Stop-LocalService {
             # not survive a stop/restart and exhaust MySQL's limit.
             & taskkill.exe /PID ([int]$pidValue) /T /F | Out-Null
             if ($LASTEXITCODE -ne 0 -and (Get-Process -Id ([int]$pidValue) -ErrorAction SilentlyContinue)) {
-                throw "Could not stop the service process tree for $Name (PID $pidValue)."
+                Write-Warning "Could not stop tracked process tree for $Name (PID $pidValue); checking its configured listener port."
             }
-            Write-Host ("Stopped {0} (PID {1})" -f $Name, $pidValue)
-        } else {
-            Write-Host "Already stopped: $Name"
         }
+    }
+
+    # PID files can point to a wrapper shell while Java runs as a separate
+    # process. Use only this service's configured port as the fallback target.
+    if ($servicePort -gt 0) {
+        $listenerOwners = @(Get-ListeningServicePorts -Ports @($servicePort) | Select-Object -ExpandProperty OwningProcess -Unique)
+        foreach ($ownerId in $listenerOwners) {
+            if ($ownerId -le 4 -or $ownerId -eq $PID) {
+                throw "Cannot stop ${Name}: configured port $servicePort belongs to protected PID $ownerId."
+            }
+            try {
+                Stop-Process -Id $ownerId -Force -ErrorAction Stop
+                Write-Host "Stopped $Name listener (PID $ownerId, port $servicePort)."
+            } catch {
+                throw "Could not stop $Name listener (PID $ownerId, port $servicePort): $($_.Exception.Message)"
+            }
+        }
+    }
+
+    if ($pidValue -and $pidValue -match '^\d+$' -and (Get-Process -Id ([int]$pidValue) -ErrorAction SilentlyContinue)) {
+        try {
+            Stop-Process -Id ([int]$pidValue) -Force -ErrorAction Stop
+        } catch {
+            throw "Could not stop $Name launcher process (PID $pidValue): $($_.Exception.Message)"
+        }
+    }
+
+    $remainingListener = if ($servicePort -gt 0) { @(Get-ListeningServicePorts -Ports @($servicePort)) } else { @() }
+    if ($remainingListener.Count -gt 0) {
+        $remainingOwners = @($remainingListener | Select-Object -ExpandProperty OwningProcess -Unique) -join ', '
+        throw "Could not stop ${Name}: port $servicePort remains in use by PID(s) $remainingOwners."
+    }
+
+    if (-not $pidValue -or $pidValue -notmatch '^\d+$') {
+        Write-Host "Already stopped: $Name"
+    } else {
+        Write-Host "Stopped $Name (tracked PID $pidValue)."
     }
 
     Remove-Item -Path $pidFile -Force -ErrorAction SilentlyContinue
@@ -563,10 +609,14 @@ function Start-Services {
                 # -DskipTests still compiles test sources; startup must not be
                 # blocked by unrelated/stale test fixtures.
                 $command = "mvn '-Dmaven.test.skip=true' spring-boot:run"
+                if ($serviceName -eq 'Ecom-Org-access') {
+                    $command = "mvn '-Dmaven.test.skip=true' '-Dspring-boot.run.main-class=com.metaarch.orgaccess.OrgAccessApplication' spring-boot:run"
+                }
                 # Gateway routes use Eureka discovery; application services
                 # must register unless this is an isolated no-Eureka run.
                 $clientEnabled = if ($IsolatedTest) { 'false' } else { 'true' }
-                $command = "`$env:SERVER_PORT='$($servicePorts[$serviceName])'; `$env:SERVER_ADDRESS='127.0.0.1'; `$env:EUREKA_INSTANCE_HOSTNAME='127.0.0.1'; `$env:EUREKA_INSTANCE_IP_ADDRESS='127.0.0.1'; `$env:EUREKA_INSTANCE_PREFER_IP_ADDRESS='true'; `$env:EUREKA_CLIENT_ENABLED='$clientEnabled'; $command"
+                $bindAddress = if ($serviceName -eq 'Ecom-api-gateway' -and -not $IsolatedTest) { '0.0.0.0' } else { '127.0.0.1' }
+                $command = "`$env:SERVER_PORT='$($servicePorts[$serviceName])'; `$env:SERVER_ADDRESS='$bindAddress'; `$env:EUREKA_INSTANCE_HOSTNAME='127.0.0.1'; `$env:EUREKA_INSTANCE_IP_ADDRESS='127.0.0.1'; `$env:EUREKA_INSTANCE_PREFER_IP_ADDRESS='true'; `$env:EUREKA_CLIENT_ENABLED='$clientEnabled'; $command"
                 Start-LocalProcess -Name $serviceName -Directory $serviceDir -Command $command
                 Wait-ServiceHealth -Name $serviceName
             }
@@ -578,8 +628,10 @@ function Start-Services {
     }
 
     if ($Selected -contains 'Ecom-frontend' -or $StartFrontend) {
-        $frontendDir = Join-Path $repoDir "Ecom-frontend"
-        Start-LocalProcess -Name "Ecom-frontend" -Directory $frontendDir -Command "if (-not (Test-Path 'node_modules')) { npm.cmd install }; node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 55173 --strictPort"
+        $frontendCandidates = @((Join-Path $repoDir 'Ecom-Frontend-2'), (Join-Path $repoDir 'Ecom-frontend'))
+        $frontendDir = $frontendCandidates | Where-Object { Test-Path (Join-Path $_ 'package.json') } | Select-Object -First 1
+        if (-not $frontendDir) { $frontendDir = $frontendCandidates[0] }
+        Start-LocalProcess -Name "Ecom-frontend" -Directory $frontendDir -Command "if (-not (Test-Path 'node_modules')) { npm.cmd install }; node node_modules/vite/bin/vite.js --host 0.0.0.0 --port 55173 --strictPort"
     }
 }
 
@@ -589,7 +641,7 @@ function Assert-SyncSchemas {
     $mysqlCommand = Get-Command mysql.exe -ErrorAction SilentlyContinue
     $mysql = if ($mysqlCommand) { $mysqlCommand.Source } else { Join-Path $env:ProgramFiles 'MySQL\MySQL Server 8.0\bin\mysql.exe' }
     if (-not (Test-Path $mysql)) { throw 'MySQL client is required for read-only schema preflight. Put mysql.exe on PATH.' }
-    $schemas = @{'cart-service'='cart_service';'order-service'='order-service';'payment-service'='payment_service';'fulfillment-service'='fulfillment-service';'notification-service'='notification_service'}
+    $schemas = @{'cart-service'='cart_service';'order-service'='order-service';'payment-service'='payment_service';'fulfillment-service'='fulfillment-service';'notification-service'='notification-service'}
     $columns = @{
         'sync_receiver_lock'='id'
         'sync_inbox'='source,event_id,body_hash,received_at'
@@ -660,7 +712,12 @@ function Assert-SyncSchemas {
 
 function Wait-ServiceHealth {
     param([string]$Name)
-    $deadline = (Get-Date).AddSeconds(300)
+    # Eureka can take substantially longer on first startup while its Maven
+    # dependencies and OneDrive-backed workspace are being resolved. Keep the
+    # normal timeout for other services, but don't report a false failure while
+    # a slow Eureka process is still starting.
+    $timeoutSeconds = if ($Name -eq 'Ecom-eureka-server') { 1200 } else { 300 }
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
     do {
         try {
             $health = Invoke-RestMethod "http://127.0.0.1:$($servicePorts[$Name])/actuator/health" -TimeoutSec 15
@@ -674,18 +731,30 @@ function Wait-ServiceHealth {
 function Stop-Services {
     param([string[]]$Selected)
 
+    $failedStops = [System.Collections.Generic.List[string]]::new()
     foreach ($serviceName in $Selected) {
-        if ($serviceName -eq 'Ecom-frontend') {
-            Stop-LocalService -Name $serviceName
-            continue
-        }
+        try {
+            if ($serviceName -eq 'Ecom-frontend') {
+                Stop-LocalService -Name $serviceName
+                continue
+            }
 
-        $serviceDir = Join-Path $rootDir $serviceName
-        if (Test-Path $serviceDir) {
-            Stop-LocalService -Name $serviceName
-        } else {
-            Write-Warning "Skipping missing service folder: $serviceDir"
+            $serviceDir = Join-Path $rootDir $serviceName
+            if (Test-Path $serviceDir) {
+                Stop-LocalService -Name $serviceName
+            } else {
+                Write-Warning "Skipping missing service folder: $serviceDir"
+            }
+        } catch {
+            $message = "${serviceName}: $($_.Exception.Message)"
+            $failedStops.Add($message)
+            Write-Warning $message
         }
+    }
+
+    if ($failedStops.Count -gt 0) {
+        $failureSummary = $failedStops -join [Environment]::NewLine
+        throw "One or more services could not be stopped. Other selected services were still attempted:`n$failureSummary"
     }
 }
 
@@ -696,6 +765,29 @@ if ($StartFrontend -or ($Service -contains 'Ecom-frontend')) {
 }
 
 $selectedServices = Resolve-ServiceList -Requested $Service
+
+# Spring services started from an elevated launcher inherit its Windows token.
+# Elevate only stop/restart actions so a normal shell cannot fail halfway while
+# terminating those tracked service trees. Startup behavior remains unchanged.
+if ($Action -in @('stop','restart') -and -not (Test-CurrentUserAdministrator)) {
+    if ($PSBoundParameters.ContainsKey('MysqlPassword')) { $env:MYSQL_PASSWORD = $MysqlPassword }
+    $forwardedArguments = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-Action',$Action)
+    if ($Service.Count -gt 0) { $forwardedArguments += @('-Service') + $Service }
+    $forwardedArguments += @('-MysqlHost',$MysqlHost,'-MysqlPort',$MysqlPort,'-MysqlUsername',$MysqlUsername)
+    if ($EnvFile) { $forwardedArguments += @('-EnvFile',$EnvFile) }
+    if ($KafkaBootstrapServers) { $forwardedArguments += @('-KafkaBootstrapServers',$KafkaBootstrapServers) }
+    if ($EnableLegacyAlerts) { $forwardedArguments += '-EnableLegacyAlerts' }
+    if ($StartFrontend) { $forwardedArguments += '-StartFrontend' }
+    if ($IsolatedTest) { $forwardedArguments += '-IsolatedTest' }
+    if ($ExpectedTestDatabaseUuid) { $forwardedArguments += @('-ExpectedTestDatabaseUuid',$ExpectedTestDatabaseUuid) }
+    if ($PinnedRelease) { $forwardedArguments += @('-PinnedRelease',$PinnedRelease) }
+    if ($BrowserQualification) { $forwardedArguments += '-BrowserQualification' }
+    $argumentLine = ($forwardedArguments | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
+    $elevatedProcess = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Normal -ArgumentList $argumentLine -PassThru -ErrorAction Stop
+    if (-not $elevatedProcess) { throw 'The elevated PowerShell process was not created.' }
+    Write-Host "Opened Administrator PowerShell (PID $($elevatedProcess.Id)) to $Action the selected services. Approve the Windows prompt to continue."
+    exit 0
+}
 
 if ($Action -eq 'stop') {
     Stop-Services -Selected $selectedServices
@@ -742,7 +834,14 @@ if ($IsolatedTest) {
     foreach ($name in $selectedServices) { Write-Host "Test service ${name}: http://127.0.0.1:$($servicePorts[$name])" }
 } else {
     Write-Host "Frontend: http://127.0.0.1:55173"
-    Write-Host "Gateway:  http://localhost:58082"
+    Write-Host "Gateway:  http://127.0.0.1:58082"
+    $lanAddresses = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.InterfaceOperationalStatus -eq 'Up' } |
+        Select-Object -ExpandProperty IPAddress -Unique)
+    foreach ($address in $lanAddresses) {
+        Write-Host "LAN frontend: http://${address}:55173"
+        Write-Host "LAN gateway:  http://${address}:58082"
+    }
     Write-Host "Eureka:   http://localhost:58761"
 }
 Write-Host "Logs:     $logDir"

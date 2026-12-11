@@ -49,6 +49,34 @@ public class NotificationService {
     return NotificationResponse.from(saved);
   }
 
+  @Transactional
+  public int broadcast(BroadcastNotificationRequest request) {
+    Instant now=Instant.now();
+    List<Notification> notifications = request.recipients().stream().distinct()
+      .map(recipient -> new Notification(recipient.id(), null, request.notificationType(), recipient.channel(),
+        recipient.recipient(), request.subject(), request.message(), null,
+        request.scheduledAt()!=null?request.scheduledAt():recipient.channel()==NotificationChannel.EMAIL?now:null))
+      .toList();
+    List<Notification> saved=repository.saveAll(notifications);
+    if (request.scheduledAt() == null || !request.scheduledAt().isAfter(now)) {
+      // Keep SMTP I/O out of the request transaction. The dispatcher will send
+      // due email rows and persist SENT/FAILED asynchronously.
+      saved.stream().filter(notification -> notification.getChannel() != NotificationChannel.EMAIL)
+        .forEach(notification -> notification.markSent(now));
+    }
+    meterRegistry.counter("notifications.broadcast.created", "type", request.notificationType().name()).increment(saved.size());
+    return saved.size();
+  }
+
+  @Transactional
+  public int dispatchDueBroadcasts() {
+    Instant now=Instant.now();
+    List<Notification> scheduled=repository.findTop500ByStatusAndScheduledAtLessThanEqualOrderByScheduledAtAsc(NotificationStatus.PENDING,now);
+    List<Notification> due=List.copyOf(scheduled);
+    due.forEach(notification->{if(notification.getChannel()==NotificationChannel.EMAIL)sendExisting(notification,false,null);else notification.markSent(now);});
+    return due.size();
+  }
+
   @Transactional(readOnly = true)
   public NotificationResponse get(UUID id) {
     return NotificationResponse.from(find(id));
@@ -56,7 +84,7 @@ public class NotificationService {
 
   @Transactional(readOnly = true)
   public PageResponse<NotificationResponse> getByCustomer(UUID customerId, Pageable pageable) {
-    return PageResponse.from(repository.findByCustomerIdAndClearedAtIsNull(customerId, pageable).map(NotificationResponse::from));
+    return PageResponse.from(repository.findVisibleByCustomerId(customerId, pageable).map(NotificationResponse::from));
   }
 
   @Transactional
@@ -65,6 +93,14 @@ public class NotificationService {
       .orElseThrow(() -> new ResourceNotFoundException("Notification not found: " + notificationId));
     notification.markRead(Instant.now());
     return NotificationResponse.from(notification);
+  }
+
+  @Transactional
+  public int markAllVisibleRead(UUID customerId) {
+    List<Notification> unread=repository.findVisibleUnreadByCustomerId(customerId);
+    Instant readAt=Instant.now();
+    unread.forEach(notification->notification.markRead(readAt));
+    return unread.size();
   }
 
   @Transactional

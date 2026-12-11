@@ -22,12 +22,17 @@ public class Notification extends AuditedEntity {
   @Column(name = "source_event_id", unique = true) private UUID sourceEventId;
   @Column(name = "failure_reason", length = 500) private String failureReason;
   @Column(name = "sent_at") private Instant sentAt;
+  @Column(name = "scheduled_at") private Instant scheduledAt;
   @Column(name = "read_at") private Instant readAt;
   @Column(name = "cleared_at") private Instant clearedAt;
 
   protected Notification() { }
 
   public Notification(UUID customerId, UUID orderId, NotificationType notificationType, NotificationChannel channel, String recipient, String subject, String message, UUID sourceEventId) {
+    this(customerId, orderId, notificationType, channel, recipient, subject, message, sourceEventId, null);
+  }
+
+  public Notification(UUID customerId, UUID orderId, NotificationType notificationType, NotificationChannel channel, String recipient, String subject, String message, UUID sourceEventId, Instant scheduledAt) {
     this.customerId = customerId;
     this.orderId = orderId;
     this.notificationType = notificationType;
@@ -36,6 +41,7 @@ public class Notification extends AuditedEntity {
     this.subject = subject;
     this.message = message;
     this.sourceEventId = sourceEventId;
+    this.scheduledAt = scheduledAt;
     this.status = NotificationStatus.PENDING;
   }
 
@@ -51,6 +57,7 @@ public class Notification extends AuditedEntity {
   public UUID getSourceEventId() { return sourceEventId; }
   public String getFailureReason() { return failureReason; }
   public Instant getSentAt() { return sentAt; }
+  public Instant getScheduledAt() { return scheduledAt; }
   public Instant getReadAt() { return readAt; }
   public Instant getClearedAt() { return clearedAt; }
   public void markSent(Instant sentAt) { this.status = NotificationStatus.SENT; this.sentAt = sentAt; this.failureReason = null; }

@@ -74,8 +74,8 @@ public class JwtTokenProvider {
       .map(GrantedAuthority::getAuthority).toList();
     Instant now = Instant.now();
     return Jwts.builder().setId(java.util.UUID.randomUUID().toString()).setSubject(user.getUsername()).setIssuer(properties.getIssuer())
+      .claim(ACCOUNT_TYPE, "staff")
       .claim(TOKEN_VERSION, user.getTokenVersion())
-      .claim(CUSTOMER_ID, db.query("SELECT BIN_TO_UUID(id) FROM customers WHERE user_id=?", (rs,n)->rs.getString(1),user.getId()).stream().findFirst().orElse(null))
       .claim("email", user.getEmail())
       .claim("name", user.getDisplayName())
       .claim("phone", user.getMobile())

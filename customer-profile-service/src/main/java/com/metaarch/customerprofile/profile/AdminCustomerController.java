@@ -8,13 +8,23 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import com.metaarch.customerprofile.address.AddressResponse;
+import com.metaarch.customerprofile.address.CustomerAddressService;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/customers")
 public class AdminCustomerController {
   private final CustomerProfileRepository profiles;
+  private final CustomerAddressService addresses;
 
-  public AdminCustomerController(CustomerProfileRepository profiles) { this.profiles = profiles; }
+  public AdminCustomerController(CustomerProfileRepository profiles, CustomerAddressService addresses) { this.profiles = profiles; this.addresses = addresses; }
+
+  @GetMapping("/{customerId}/addresses")
+  public java.util.List<AddressResponse> addresses(@PathVariable UUID customerId) {
+    var profile = profiles.findById(customerId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found."));
+    return addresses.listForAdmin(profile.getUsername());
+  }
 
   @GetMapping
   public CustomerPage list(@RequestParam(defaultValue = "0") int page,

@@ -10,7 +10,7 @@ spring:
       mode: never
 
   datasource:
-    url: jdbc:mysql://localhost:3306/notification_service?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://localhost:3306/notification-service?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:root}
     password: ${MYSQL_PASSWORD:rootroot}
     driver-class-name: com.mysql.cj.jdbc.Driver

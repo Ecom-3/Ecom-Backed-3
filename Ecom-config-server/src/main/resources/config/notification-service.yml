@@ -48,6 +48,9 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  health:
+    mail:
+      enabled: false
   metrics:
     tags:
       application: ${spring.application.name}

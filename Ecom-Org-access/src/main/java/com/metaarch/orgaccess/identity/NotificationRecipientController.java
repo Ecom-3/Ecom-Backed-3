@@ -21,13 +21,14 @@ public class NotificationRecipientController {
   }
 
   @GetMapping
-  @PreAuthorize("hasAnyRole('SUPER_ADMIN','GLOBAL_ADMIN')")
+  @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN','GLOBAL_ADMIN')")
   public EmailsResponse find(
       @RequestParam(required = false) String storeId,
       @RequestParam(required = false) String locationId,
       Authentication authentication) {
     if (authentication == null || authentication.getAuthorities().stream()
-        .noneMatch(authority -> authority.getAuthority().equals("ROLE_SUPER_ADMIN")
+        .noneMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN")
+            || authority.getAuthority().equals("ROLE_SUPER_ADMIN")
             || authority.getAuthority().equals("ROLE_GLOBAL_ADMIN"))) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Insufficient authority");
     }

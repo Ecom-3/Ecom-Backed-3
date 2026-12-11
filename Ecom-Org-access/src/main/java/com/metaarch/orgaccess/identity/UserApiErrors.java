@@ -46,6 +46,11 @@ public class UserApiErrors {
     return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
   }
 
+  @ExceptionHandler(StoreManagerAlreadyAssignedException.class)
+  ResponseEntity<Map<String, Object>> storeManagerAlreadyAssigned(StoreManagerAlreadyAssignedException error) {
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", error.getMessage()));
+  }
+
   @ExceptionHandler(DataIntegrityViolationException.class)
   ResponseEntity<Map<String, Object>> duplicateRace(DataIntegrityViolationException error) {
     return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(

@@ -451,12 +451,21 @@ public class IdentityService {
     if (roleName.equals("GLOBAL_ADMIN") && request.location() != null && !request.location().isBlank())
       throw new IllegalArgumentException("Global Admin cannot be assigned to a location");
     if (roleName.equals("STORE_MANAGER")) {
+      // Serialize manager creation on the shared role row so two concurrent requests
+      // cannot both observe an unassigned store and create duplicate managers.
+      roles.findByNameForUpdate("STORE_MANAGER")
+          .orElseThrow(() -> new IllegalStateException("Store Manager role is not configured"));
       if (request.storeId() == null || request.storeId().isBlank())
         throw new IllegalArgumentException("Select an existing store before creating a Store Manager account");
       if (request.store() == null || request.store().isBlank())
         throw new IllegalArgumentException("Store name is required for a Store Manager account");
       if (request.storeLocation() == null || request.storeLocation().isBlank())
         throw new IllegalArgumentException("Store location is required for a Store Manager account");
+      boolean alreadyAssigned = memberships.findStoreManagersForUpdate(request.storeId().trim(), "STORE_MANAGER")
+          .stream()
+          .anyMatch(membership -> "metaarch-commerce".equalsIgnoreCase(membership.getOrganizationId()));
+      if (alreadyAssigned)
+        throw new StoreManagerAlreadyAssignedException();
     }
     String requestedOrganization = blank(request.organizationId());
     if (requestedOrganization != null && !requestedOrganization.equalsIgnoreCase("metaarch-commerce"))

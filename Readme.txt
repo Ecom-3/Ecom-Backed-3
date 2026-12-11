@@ -6,11 +6,31 @@ To include the frontend:
 To also include legacy alerts and Kafka:
 .\run-all-services.ps1 start -StartFrontend -EnableLegacyAlerts
 You need Java 21, Maven, MySQL with the required schemas, and your .env configuration. The frontend also requires Node.js/npm. Missing passwords or synchronization keys will prompt you for input.
+The E-commerce stack now uses MySQL port 3306. To move the installed Windows
+MySQL service from 3307, run PowerShell as Administrator in this directory and
+execute:
+
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Set-MySqlPort3306.ps1
+
+Then restart the backend so all services reconnect:
+
+.\run-all-services.ps1 restart
+
 Once started:
 - Frontend: http://127.0.0.1:55173
 - API gateway: http://localhost:58082
 - Eureka: http://localhost:58761
 - Logs: D:\ecom\Ecom\.local\logs
+
+For access from another device on the same private network, use the LAN frontend
+and gateway URLs printed by the launcher (for example, http://192.168.1.20:55173).
+The gateway and frontend listen on the LAN; individual backend services stay
+local to this computer. If Windows Firewall blocks access, run PowerShell as
+Administrator and allow only these ports from your local subnet:
+
+New-NetFirewallRule -DisplayName 'Ecom development LAN' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 55173,58082 -RemoteAddress LocalSubnet -Profile Private
+
+Make sure the current Wi-Fi/Ethernet network is marked Private in Windows.
 Restart or stop backend services:
 .\run-all-services.ps1 restart
 .\run-all-services.ps1 stop

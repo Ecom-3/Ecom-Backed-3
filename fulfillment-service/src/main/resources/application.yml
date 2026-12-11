@@ -57,4 +57,4 @@ sync:
     fulfillment-service: ${FULFILLMENT_SERVICE_URL:http://localhost:53315}
     notification-service: ${NOTIFICATION_SERVICE_URL:http://localhost:53317}
   routes:
-    fulfillment: notification-service
+    fulfillment: order-service,notification-service

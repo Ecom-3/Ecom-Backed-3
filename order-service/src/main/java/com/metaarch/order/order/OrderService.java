@@ -271,7 +271,8 @@ public class OrderService {
     if (current == OrderStatus.CANCELLED || current == OrderStatus.DELIVERED) throw new InvalidOrderStateException("Finalized orders cannot change status");
     if (next == OrderStatus.CANCELLED) throw new InvalidOrderStateException("Use the cancel order API to cancel an order");
     if (current == OrderStatus.CREATED && EnumSet.of(OrderStatus.CONFIRMED, OrderStatus.PROCESSING).contains(next)) order.setStatus(next);
-    else if (current == OrderStatus.CONFIRMED && EnumSet.of(OrderStatus.PROCESSING, OrderStatus.SHIPPED).contains(next)) order.setStatus(next);
+    else if (current == OrderStatus.CONFIRMED && EnumSet.of(OrderStatus.ASSIGNED, OrderStatus.PROCESSING, OrderStatus.SHIPPED).contains(next)) order.setStatus(next);
+    else if (current == OrderStatus.ASSIGNED && EnumSet.of(OrderStatus.PROCESSING, OrderStatus.SHIPPED).contains(next)) order.setStatus(next);
     else if (current == OrderStatus.PROCESSING && next == OrderStatus.SHIPPED) order.setStatus(next);
     else if (current == OrderStatus.SHIPPED && next == OrderStatus.DELIVERED) order.setStatus(next);
     else throw new InvalidOrderStateException("Invalid order status transition from " + current + " to " + next);

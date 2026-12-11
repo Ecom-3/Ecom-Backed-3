@@ -35,12 +35,16 @@ public class InventoryController {
   @org.springframework.security.access.prepost.PreAuthorize("T(com.metaarch.sync.PublicApiSecurity).administrator() || @inventoryAccess.locationAdmin(authentication) || @inventoryAccess.storeManager(authentication)")
   @GetMapping("/{id}") InventoryResponse get(@PathVariable UUID id, org.springframework.security.core.Authentication auth) { InventoryResponse result=service.get(id); access.requireStore(auth,result.storeId()); return result; }
   @org.springframework.security.access.prepost.PreAuthorize("T(com.metaarch.sync.PublicApiSecurity).administrator() || @inventoryAccess.locationAdmin(authentication) || @inventoryAccess.storeManager(authentication)")
-  @GetMapping(params = "productId") InventoryResponse getByLookup(@RequestParam UUID productId, @RequestParam(required = false) UUID variantId, @RequestParam String storeId, org.springframework.security.core.Authentication auth) { access.requireStore(auth,storeId); return service.getByLookup(productId, variantId, storeId); }
+  @GetMapping(params = "productId") InventoryResponse getByLookup(@RequestParam UUID productId, @RequestParam(required = false) UUID variantId, @RequestParam String storeId, org.springframework.security.core.Authentication auth) {
+    // Global admins need read-only stock lookups across stores to assign global orders.
+    // Keep the wider scope limited to this lookup; item and stock mutations remain store-scoped.
+    if (!access.globalAdmin(auth)) access.requireStore(auth, storeId);
+    return service.getByLookup(productId, variantId, storeId);
+  }
   @org.springframework.security.access.prepost.PreAuthorize("T(com.metaarch.sync.PublicApiSecurity).administrator() || @inventoryAccess.locationAdmin(authentication) || @inventoryAccess.storeManager(authentication)")
   @GetMapping PageResponse<InventoryResponse> list(@RequestParam(required = false) String storeId, @RequestParam(required = false) InventoryStatus status, @PageableDefault(size = 50, sort = "updatedAt") Pageable pageable, org.springframework.security.core.Authentication auth) {
     if(storeId!=null&&!storeId.isBlank()){access.requireStore(auth,storeId);return service.list(storeId,status,pageable);}
-    if(access.global(auth))return service.list(null,status,pageable);
-    if(access.globalAdmin(auth))return service.list("global-store",status,pageable);
+    if(access.global(auth) || access.globalAdmin(auth))return service.list(null,status,pageable);
     return service.listStores(access.allowedStores(auth),status,pageable);
   }
 }

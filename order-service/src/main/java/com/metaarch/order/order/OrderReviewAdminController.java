@@ -26,6 +26,12 @@ public class OrderReviewAdminController {
   }
 
   @PreAuthorize("@orderAccess.reviewModerator()")
+  @GetMapping("/admin/customer/{customerId}")
+  public java.util.List<OrderReviewResponse> customerReviews(@PathVariable UUID customerId) {
+    return reviews.customerReviews(customerId);
+  }
+
+  @PreAuthorize("@orderAccess.reviewModerator()")
   @PatchMapping("/admin/{reviewId}")
   public OrderReviewResponse moderate(@PathVariable UUID reviewId, @Valid @RequestBody AdminReviewUpdateRequest request) {
     return reviews.moderate(reviewId,request,!access.superAdmin());

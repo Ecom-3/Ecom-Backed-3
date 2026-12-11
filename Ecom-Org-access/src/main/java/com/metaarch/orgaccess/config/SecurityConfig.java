@@ -45,7 +45,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/auth/validate", "/api/auth/me")
                     .authenticated()
                     .requestMatchers(HttpMethod.POST, "/api/delivery-partners")
-                    .hasAnyRole("STORE_MANAGER", "LOCATION_ADMIN")
+                    .authenticated()
                     .anyRequest()
                     .authenticated());
 

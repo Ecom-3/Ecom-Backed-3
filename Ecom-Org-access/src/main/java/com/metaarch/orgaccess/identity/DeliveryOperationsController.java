@@ -186,6 +186,8 @@ public class DeliveryOperationsController {
   @PreAuthorize("hasAnyRole('STORE_MANAGER','LOCATION_ADMIN','GLOBAL_ADMIN','SUPER_ADMIN')")
   public Map<String,Object> assign(@PathVariable UUID orderId,@PathVariable String partnerId,Authentication auth) {
     Map<String,Object> order=Objects.requireNonNull(get(orders,orderPath+orderId));
+    if ("CREATED".equalsIgnoreCase(String.valueOf(order.get(STATUS))))
+      throw invalid("Accept the order before assigning a delivery partner.");
     // Resolve the partner with a direct query. Calling the DeliveryPartnerController bean here
     // re-triggers its class-level @PreAuthorize on a nested call and can surface as a 403.
     List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -203,11 +205,14 @@ public class DeliveryOperationsController {
     }
     Map<String,Object> partner=rows.stream()
       .filter(p -> String.valueOf(order.get(STORE_ID)).equals(String.valueOf(p.get(STORE_ID))))
-      .findFirst().orElse(rows.get(0));
+      .findFirst().orElseThrow(() -> invalid("Choose a delivery partner assigned to this store."));
     Map<String,Object> shipment=Objects.requireNonNull(get(shipments,shipmentsOrderPath+orderId));
     boolean retry=FAILED.equals(String.valueOf(shipment.get(STATUS)));
     Map<String,Object> body=new HashMap<>();body.put(DELIVERY_PARTNER_ID,partnerId);body.put("deliveryPartnerName",partner.get("name"));body.put("deliveryPartnerPhone",partner.get("mobile"));body.put("vehicleNumber",partner.get("vehicleNumber"));
     shipments.patch().uri(shipmentsPath+shipment.get("id")+"/delivery-partner").body(body).retrieve().toBodilessEntity();
+    if ("CONFIRMED".equalsIgnoreCase(String.valueOf(order.get(STATUS)))) {
+      orders.patch().uri(orderPath+orderId+"/status").body(Map.of(STATUS,"ASSIGNED")).retrieve().toBodilessEntity();
+    }
     if(retry) {
       shipments.post().uri(shipmentsPath+shipment.get("id")+TRACKING_EVENTS_PATH).body(Map.of(STATUS,"CREATED","location","Store hub",DESCRIPTION,"Delivery retry: reassigned to "+partner.get("name")+".",EVENT_TIME,Instant.now().toString())).retrieve().toBodilessEntity();
     }

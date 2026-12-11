@@ -4,6 +4,7 @@ import java.util.*; import org.springframework.stereotype.Service; import org.sp
 public class CustomerAddressService {
  private final CustomerAddressRepository addresses; public CustomerAddressService(CustomerAddressRepository r){addresses=r;}
  @Transactional(readOnly=true) public List<AddressResponse> list(String user){return addresses.findAllByUsernameOrderByDefaultAddressDescCreatedAtAsc(user).stream().map(AddressResponse::from).toList();}
+ @Transactional(readOnly=true) public List<AddressResponse> listForAdmin(String username){return list(username);}
  @Transactional public AddressResponse create(String user,AddressRequest r){
   CustomerAddress a=new CustomerAddress(user);
   apply(a,r);

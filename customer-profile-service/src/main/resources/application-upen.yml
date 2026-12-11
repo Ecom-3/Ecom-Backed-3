@@ -13,7 +13,7 @@ spring:
       mode: never
 
   datasource:
-    url: "jdbc:mysql://localhost:3306/customer_profiles?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
+    url: "jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/customer_profiles?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
     username: "root"
     password: ${MYSQL_PASSWORD:rootroot}
     driver-class-name: com.mysql.cj.jdbc.Driver

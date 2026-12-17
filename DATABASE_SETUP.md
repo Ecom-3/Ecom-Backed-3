@@ -4,6 +4,8 @@ Runtime profiles and the bundled Config Server configuration disable Flyway and 
 
 Provision databases, tables, indexes, constraints, and required operational records manually before startup. In particular, HTTP sync requires `sync_receiver_lock` with `id=1`, and cart operations require `cart_write_lock` with `id=1`. These are operational lock records, not demo data. Existing roles, permissions, and application accounts must also be provisioned as needed. The order review table must already exist; startup no longer creates it. Inventory startup no longer inserts the default raisins stock record.
 
+The Linux `run-all-services.sh start` launcher is an exception for the additive cart operations schema only: when the existing `cart_service` database already has `carts` and `cart_items`, it applies `deployment/sql/cart_service_durable_operations.sql` before read-only preflight. The MySQL account must have DDL permission on `cart_service`. The SQL is idempotent and preserves existing rows. The launcher does not create databases or provision other service schemas.
+
 Migration files and existing `flyway_schema_history` records are retained but are not executed by the configured runtime. No existing demo records are deleted. Review any cleanup separately.
 
 Before starting, check external Config Server responses, environment variables, and command-line arguments: they can override repository configuration. Effective settings must be:

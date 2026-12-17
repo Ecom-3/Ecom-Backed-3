@@ -467,6 +467,36 @@ mysql_query() {
         --batch --skip-column-names --execute="$1"
 }
 
+provision_cart_operations_schema() {
+    local database_exists base_tables_ready sql_file
+    [[ -z "${MYSQL_DB:-}" ]] || {
+        printf 'Unset the shared MYSQL_DB override before cart schema provisioning.\n' >&2
+        return 1
+    }
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='cart_service'")" || {
+        printf 'Could not verify cart_service before schema provisioning.\n' >&2
+        return 1
+    }
+    [[ "$database_exists" == 1 ]] || {
+        printf 'Required database cart_service is missing; provision the base application database before starting.\n' >&2
+        return 1
+    }
+    base_tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='cart_service' AND table_name IN ('carts','cart_items')")" || return 1
+    [[ "$base_tables_ready" == 2 ]] || {
+        printf 'cart_service is missing its base carts/cart_items tables; refusing automatic provisioning.\n' >&2
+        return 1
+    }
+    sql_file="$SCRIPT_DIR/deployment/sql/cart_service_durable_operations.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed cart schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Applying the idempotent cart operations schema to the existing cart_service database.\n'
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        --database=cart_service < "$sql_file"
+}
+
 check_table() {
     local schema="$1" table="$2" columns="$3" count engine
     count="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$schema' AND table_name='$table'")" || {
@@ -537,6 +567,9 @@ if ((needs_sync)); then
     elif ! find_mysql_client; then
         printf 'Skipping MySQL synchronization schema checks because the MySQL client is unavailable. Continuing startup.\n' >&2
     elif [[ -n "${MYSQL_PASSWORD:-}" ]]; then
+        if contains_service cart-service; then
+            provision_cart_operations_schema
+        fi
         assert_sync_schemas
     else
         printf 'MySQL password is required for synchronization schema checks.\n' >&2

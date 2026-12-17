@@ -61,13 +61,15 @@ public class CatalogDeliveryQuoteClient {
         .retrieve()
         .body(DeliveryZoneLocation.class);
       if (location == null || location.locationId() == null || location.locationId().isBlank()) {
-        return new DeliveryZoneLocation(deliveryZoneId, null, "");
+        throw new DeliveryQuoteVerificationException(
+            "Delivery zone has no authoritative location mapping: " + deliveryZoneId);
       }
       return location;
     } catch (DeliveryQuoteVerificationException ex) {
       throw ex;
     } catch (Exception ex) {
-      return new DeliveryZoneLocation(deliveryZoneId, null, "");
+      throw new DeliveryQuoteVerificationException(
+          "Unable to verify the delivery zone location. Please retry checkout.", ex);
     }
   }
 
@@ -76,13 +78,15 @@ public class CatalogDeliveryQuoteClient {
       URI uri = URI.create(baseUrl + "/api/v1/stores/" + storeId + "/delivery-location");
       DeliveryZoneLocation location = restClient.get().uri(uri).retrieve().body(DeliveryZoneLocation.class);
       if (location == null || location.locationId() == null || location.locationId().isBlank()) {
-        return new DeliveryZoneLocation(null, storeId, "");
+        throw new DeliveryQuoteVerificationException(
+            "Store has no authoritative delivery location mapping: " + storeId);
       }
       return location;
     } catch (DeliveryQuoteVerificationException ex) {
       throw ex;
     } catch (Exception ex) {
-      return new DeliveryZoneLocation(null, storeId, "");
+      throw new DeliveryQuoteVerificationException(
+          "Unable to verify the store delivery location. Please retry checkout.", ex);
     }
   }
 

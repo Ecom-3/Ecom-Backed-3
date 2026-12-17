@@ -33,7 +33,7 @@ class BannerLocationAdminIntegrationTest {
         .andExpect(status().isUnauthorized());
 
     String ownBannerId = createBanner("LA15 Hyderabad", "LOCATION", "Hyderabad", locationAdmin);
-    String otherBannerId = createBanner("LA15 Chennai", "LOCATION", "Chennai", globalAdmin());
+    String otherBannerId = createBanner("LA15 Chennai", "LOCATION", "Chennai", superAdmin());
     String globalBannerId = createBanner("LA15 global", "GLOBAL", null, globalAdmin());
 
     mvc.perform(get("/api/v1/banners/{id}", ownBannerId).with(locationAdmin))
@@ -80,7 +80,7 @@ class BannerLocationAdminIntegrationTest {
   void locationAdminCanEditAndDisableOnlyAssignedLocationCampaignBanner() throws Exception {
     var locationAdmin = locationAdmin();
     String ownBannerId = createBanner("LA16 Hyderabad campaign", "LOCATION", "Hyderabad", locationAdmin);
-    String otherBannerId = createBanner("LA16 Chennai campaign", "LOCATION", "Chennai", globalAdmin());
+    String otherBannerId = createBanner("LA16 Chennai campaign", "LOCATION", "Chennai", superAdmin());
     String active = "{\"status\":\"ACTIVE\"}";
     String inactive = "{\"status\":\"INACTIVE\"}";
 
@@ -129,5 +129,9 @@ class BannerLocationAdminIntegrationTest {
 
   private org.springframework.test.web.servlet.request.RequestPostProcessor globalAdmin() {
     return jwt().authorities(() -> "ROLE_GLOBAL_ADMIN");
+  }
+
+  private org.springframework.test.web.servlet.request.RequestPostProcessor superAdmin() {
+    return jwt().authorities(() -> "ROLE_SUPER_ADMIN");
   }
 }

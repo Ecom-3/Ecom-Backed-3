@@ -13,8 +13,7 @@ spring:
         add-to-simple-url-handler-mapping: true
         corsConfigurations:
           "[/**]":
-            allowedOriginPatterns:
-              - "*"
+            allowedOrigins: "${FRONTEND_ALLOWED_ORIGINS:http://91.90.82.210:55174,http://192.168.29.56:55173,http://localhost:55174,http://127.0.0.1:55174,http://localhost:55173,http://127.0.0.1:55173,http://localhost:3000,http://127.0.0.1:3000}"
             allowedMethods:
               - GET
               - POST

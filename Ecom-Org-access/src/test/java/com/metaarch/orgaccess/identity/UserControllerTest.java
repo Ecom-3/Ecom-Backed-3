@@ -49,7 +49,7 @@ class UserControllerTest {
     mockMvc.perform(post("/api/users/235/password-reset").with(csrf()).contentType(MediaType.APPLICATION_JSON)
         .content("{\"newPassword\":\"ValidTestPassword123\"}"))
         .andExpect(status().isNoContent());
-    verify(identities).resetStoreManagerPassword(235L, "ValidTestPassword123", "root-admin");
+    verify(identities).resetSuperAdminManagedStaffPassword(235L, "ValidTestPassword123", "root-admin");
   }
 
   @Test
@@ -419,7 +419,7 @@ class UserControllerTest {
   @WithMockUser(username = "store-manager", authorities = {"ROLE_STORE_MANAGER"})
   void deliveryPartnerDuplicateMobileReturnsFieldConflict() throws Exception {
     Role managerRole = new Role(); managerRole.setName("STORE_MANAGER");
-    Membership assignment = new Membership(); assignment.setRole(managerRole); assignment.setStoreId("store-a");
+    Membership assignment = new Membership(); assignment.setRole(managerRole); assignment.setOrganizationId("metaarch-commerce"); assignment.setStoreId("store-a");
     when(memberships.findByUserUsernameIgnoreCase("store-manager")).thenReturn(java.util.List.of(assignment));
     when(accounts.existsByUsernameIgnoreCase("new-partner")).thenReturn(false);
     when(accounts.existsByEmailIgnoreCase("partner@example.test")).thenReturn(false);
@@ -440,7 +440,7 @@ class UserControllerTest {
   @WithMockUser(username = "store-manager", authorities = {"ROLE_STORE_MANAGER"})
   void deliveryPartnerDuplicateEmailReturnsFieldConflict() throws Exception {
     Role managerRole = new Role(); managerRole.setName("STORE_MANAGER");
-    Membership assignment = new Membership(); assignment.setRole(managerRole); assignment.setStoreId("store-a");
+    Membership assignment = new Membership(); assignment.setRole(managerRole); assignment.setOrganizationId("metaarch-commerce"); assignment.setStoreId("store-a");
     when(memberships.findByUserUsernameIgnoreCase("store-manager")).thenReturn(java.util.List.of(assignment));
     when(accounts.existsByUsernameIgnoreCase("new-partner")).thenReturn(false);
     when(accounts.existsByEmailIgnoreCase("partner@example.test")).thenReturn(false);

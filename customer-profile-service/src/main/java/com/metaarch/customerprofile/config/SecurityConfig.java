@@ -16,6 +16,7 @@ public class SecurityConfig {
   @Bean SecurityFilterChain security(HttpSecurity http) throws Exception {
     return http.csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth
       .requestMatchers("/actuator/health", "/actuator/info", "/actuator/prometheus").permitAll()
+      .requestMatchers("/internal/customer-email/**").permitAll()
       .requestMatchers("/api/v1/profiles/me", "/api/v1/profiles/me/**").authenticated()
       .requestMatchers("/api/v1/admin/customers/**").hasAnyRole("SUPER_ADMIN", "GLOBAL_ADMIN")
       .requestMatchers("/api/v1/profiles/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "GLOBAL_ADMIN")

@@ -5,12 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.metaarch.notification.exception.InvalidNotificationStateException;
 import com.metaarch.notification.exception.ResourceNotFoundException;
 import com.metaarch.notification.sender.NotificationSender;
+import com.metaarch.notification.sender.EmailDeliveryException;
 import com.metaarch.notification.template.NotificationTemplateService;
 import com.metaarch.notification.template.TemplateRenderer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -64,7 +67,7 @@ class NotificationServiceTest {
   @Test
   void queriesCustomerOrderAndHistoryPages() {
     PageRequest page = PageRequest.of(0, 10);
-    when(repository.findByCustomerIdAndClearedAtIsNull(any(), any())).thenReturn(new PageImpl<>(List.of()));
+    when(repository.findVisibleByCustomerId(any(), any())).thenReturn(new PageImpl<>(List.of()));
     when(repository.findByOrderId(any(), any())).thenReturn(new PageImpl<>(List.of()));
     when(repository.findAll(page)).thenReturn(new PageImpl<>(List.of()));
 
@@ -107,9 +110,9 @@ class NotificationServiceTest {
 
     Notification failed = pending();
     when(repository.findById(failed.getId())).thenReturn(Optional.of(failed));
-    doThrow(new IllegalStateException("mail unavailable")).when(sender).send(failed);
+    doThrow(new EmailDeliveryException("Email delivery failed", new RuntimeException("SMTP rejected credentials: secret"))).when(sender).send(failed);
     assertThat(service.send(failed.getId(), null).status()).isEqualTo(NotificationStatus.FAILED);
-    assertThat(failed.getFailureReason()).isEqualTo("mail unavailable");
+    assertThat(failed.getFailureReason()).isEqualTo("Email delivery failed");
   }
 
   @Test
@@ -139,6 +142,56 @@ class NotificationServiceTest {
         UUID.randomUUID(), UUID.randomUUID(), "a@example.com", Map.of("orderId", "order-1"));
     assertThat(response.subject()).startsWith("E-commerce update:");
     assertThat(response.status()).isEqualTo(NotificationStatus.SENT);
+  }
+
+  @Test
+  void sendsOnlyOneOrderConfirmationPerCustomerAndOrder() {
+    UUID orderId = UUID.randomUUID();
+    UUID customerId = UUID.randomUUID();
+    Notification existing = new Notification(customerId, orderId, NotificationType.ORDER_CONFIRMED,
+        NotificationChannel.EMAIL, "a@example.com", "Order confirmed", "Receipt", UUID.randomUUID());
+    when(repository.findFirstByOrderIdAndCustomerIdAndNotificationTypeAndChannelOrderByCreatedAtAsc(
+        orderId, customerId, NotificationType.ORDER_CONFIRMED, NotificationChannel.EMAIL))
+        .thenReturn(Optional.of(existing));
+
+    NotificationResponse response = service.createHtmlFromEvent(UUID.randomUUID(), NotificationType.ORDER_CONFIRMED,
+        customerId, orderId, "a@example.com", Map.of(), "<html>duplicate</html>");
+
+    assertThat(response.id()).isEqualTo(existing.getId());
+    verify(repository, never()).save(any(Notification.class));
+    verify(sender, never()).send(any(Notification.class));
+  }
+
+  @Test
+  void queuesOrderConfirmationForDispatchAfterEventCommit() {
+    UUID orderId = UUID.randomUUID();
+    UUID customerId = UUID.randomUUID();
+    when(repository.findFirstByOrderIdAndCustomerIdAndNotificationTypeAndChannelOrderByCreatedAtAsc(
+        orderId, customerId, NotificationType.ORDER_CONFIRMED, NotificationChannel.EMAIL))
+        .thenReturn(Optional.empty());
+    when(repository.findBySourceEventId(any())).thenReturn(Optional.empty());
+    when(templateService.findActive(NotificationType.ORDER_CONFIRMED, NotificationChannel.EMAIL)).thenReturn(Optional.empty());
+
+    NotificationResponse response = service.createHtmlFromEvent(UUID.randomUUID(), NotificationType.ORDER_CONFIRMED,
+        customerId, orderId, "a@example.com", Map.of("orderId", orderId), "<html>receipt</html>");
+
+    assertThat(response.status()).isEqualTo(NotificationStatus.PENDING);
+    verify(sender, never()).send(any(Notification.class));
+    verify(repository).save(org.mockito.ArgumentMatchers.argThat(n -> n.getScheduledAt() != null
+        && n.getNotificationType() == NotificationType.ORDER_CONFIRMED));
+  }
+
+  @Test
+  void dispatchesQueuedOrderConfirmationOnce() {
+    UUID orderId = UUID.randomUUID();
+    UUID customerId = UUID.randomUUID();
+    Notification queued = new Notification(customerId, orderId, NotificationType.ORDER_CONFIRMED,
+        NotificationChannel.EMAIL, "a@example.com", "Confirmed", "Receipt", UUID.randomUUID(), java.time.Instant.now());
+    when(repository.findDueForDispatch(eq(NotificationStatus.PENDING), any(), any())).thenReturn(List.of(queued));
+
+    assertThat(service.dispatchDueBroadcasts()).isEqualTo(1);
+    assertThat(queued.getStatus()).isEqualTo(NotificationStatus.SENT);
+    verify(sender).send(queued);
   }
 
   private static Notification pending() {

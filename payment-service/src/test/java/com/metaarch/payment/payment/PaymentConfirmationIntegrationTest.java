@@ -22,6 +22,7 @@ import static org.mockito.Mockito.*;
   "spring.sql.init.mode=always", "spring.sql.init.schema-locations=classpath:sync-schema.sql,classpath:provider-confirmation-test-schema.sql",
   "sync.dispatch-enabled=false", "sync.service=payment-service", "sync.routes.payment=order-service,fulfillment-service,notification-service",
   "sync.targets.order-service=http://127.0.0.1:1", "sync.targets.fulfillment-service=http://127.0.0.1:1", "sync.targets.notification-service=http://127.0.0.1:1"
+      ,"razorpay.key-id=", "razorpay.key-secret=", "razorpay.webhook-secret=", "razorpay.mode=test"
 })
 class PaymentConfirmationIntegrationTest {
   @Autowired org.springframework.test.web.servlet.MockMvc mvc;
@@ -47,7 +48,8 @@ class PaymentConfirmationIntegrationTest {
     when(provider.verifyWebhook(body, "verified-signature")).thenReturn(new PaymentProvider.VerifiedWebhook(UUID.randomUUID().toString(), remoteId));
   }
   void evidence(BigDecimal amount, PaymentProvider.Status status) {
-    when(provider.verify(remoteId)).thenReturn(new PaymentProvider.Confirmation(remoteId, payment.getOrderId(), amount, "INR", status, "verified-evidence"));
+    when(provider.verify(remoteId)).thenReturn(new PaymentProvider.Confirmation(remoteId, payment.getOrderId(), amount, "INR", status,
+        status == PaymentProvider.Status.SUCCEEDED ? "verified-evidence:captured" : "verified-evidence"));
   }
   @Test void verifiedSuccessAndDuplicateWebhookCommitOnce() {
     evidence(new BigDecimal("50.00"), PaymentProvider.Status.SUCCEEDED);
@@ -66,6 +68,23 @@ class PaymentConfirmationIntegrationTest {
     evidence(new BigDecimal("50.00"), PaymentProvider.Status.FAILED);
     confirmations.confirm(body, "verified-signature");
     assertThat(payments.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.FAILED);
+  }
+  @Test void outOfOrderAuthorizedThenCapturedUsesFetchedProviderStateAndIgnoresLateFailure() {
+    payment.setPaymentMethod(PaymentMethod.RAZORPAY);
+    payment = payments.save(payment);
+    evidence(new BigDecimal("50.00"), PaymentProvider.Status.PENDING);
+    confirmations.confirm(body, "verified-signature");
+    assertThat(payments.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
+    evidence(new BigDecimal("50.00"), PaymentProvider.Status.SUCCEEDED);
+    byte[] capturedBody = "captured event".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    when(provider.verifyWebhook(capturedBody, "verified-signature")).thenReturn(new PaymentProvider.VerifiedWebhook(UUID.randomUUID().toString(), remoteId));
+    confirmations.confirm(capturedBody, "verified-signature");
+    assertThat(payments.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+    byte[] lateFailure = "late failure event".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    when(provider.verifyWebhook(lateFailure, "verified-signature")).thenReturn(new PaymentProvider.VerifiedWebhook(UUID.randomUUID().toString(), remoteId));
+    evidence(new BigDecimal("50.00"), PaymentProvider.Status.FAILED);
+    confirmations.confirm(lateFailure, "verified-signature");
+    assertThat(payments.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.SUCCESS);
   }
   @Test void invalidSignatureCannotReachStatusVerification() {
     assertThatThrownBy(() -> confirmations.confirm(body, "invalid-signature")).isInstanceOf(InvalidPaymentStateException.class);
@@ -87,7 +106,7 @@ class PaymentConfirmationIntegrationTest {
     }
     mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/payments/order/" + payment.getOrderId()).header("Authorization", stranger))
       .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
-    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path + "/refund-demo").header("Authorization", owner))
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path + "/refund").header("Authorization", owner))
       .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
     mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path + "/process-demo")
       .header("Authorization", "Bearer admin").contentType(org.springframework.http.MediaType.APPLICATION_JSON)

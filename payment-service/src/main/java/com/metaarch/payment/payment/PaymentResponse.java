@@ -13,6 +13,9 @@ public record PaymentResponse(
   String currency,
   PaymentMethod paymentMethod,
   PaymentStatus status,
+  String providerOrderId,
+  String providerPaymentId,
+  boolean signatureVerified,
   Instant createdAt,
   Instant updatedAt
 ) {
@@ -26,6 +29,9 @@ public record PaymentResponse(
       payment.getCurrency(),
       payment.getPaymentMethod(),
       payment.getStatus(),
+      payment.getRazorpayOrderId(),
+      payment.getRazorpayPaymentId(),
+      payment.isSignatureVerified(),
       payment.getCreatedAt(),
       payment.getUpdatedAt());
   }

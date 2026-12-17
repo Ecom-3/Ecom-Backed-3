@@ -195,7 +195,7 @@ public class StoreDeliveryService {
         : zones.findMappedLocationIdsForStoreRegion(store.getLocation().trim()).stream()
             .filter(java.util.Objects::nonNull).map(String::trim).filter(value -> !value.isBlank()).distinct().toList();
     if (region.size() == 1) return region.getFirst();
-    return canonicalStoreLocation(store);
+    throw new IllegalArgumentException("Store delivery location mapping is missing or ambiguous. Configure an authoritative location mapping first.");
   }
 
   private String canonicalStoreLocation(Store store) {

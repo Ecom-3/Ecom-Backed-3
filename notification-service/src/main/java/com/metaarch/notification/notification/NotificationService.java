@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import com.metaarch.notification.common.PageResponse;
 import com.metaarch.notification.exception.*;
 import com.metaarch.notification.sender.NotificationSender;
+import com.metaarch.notification.sender.EmailDeliveryException;
 import com.metaarch.notification.template.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
@@ -71,7 +72,7 @@ public class NotificationService {
   @Transactional
   public int dispatchDueBroadcasts() {
     Instant now=Instant.now();
-    List<Notification> scheduled=repository.findTop500ByStatusAndScheduledAtLessThanEqualOrderByScheduledAtAsc(NotificationStatus.PENDING,now);
+    List<Notification> scheduled=repository.findDueForDispatch(NotificationStatus.PENDING,now, PageRequest.of(0, 500));
     List<Notification> due=List.copyOf(scheduled);
     due.forEach(notification->{if(notification.getChannel()==NotificationChannel.EMAIL)sendExisting(notification,false,null);else notification.markSent(now);});
     return due.size();
@@ -163,6 +164,61 @@ public class NotificationService {
     return NotificationResponse.from(saved);
   }
 
+  @Transactional
+  public NotificationResponse createPaymentFailureFromEvent(UUID eventId, UUID customerId, UUID orderId,
+      String recipient, Map<String, ?> templateValues) {
+    if (orderId != null && customerId != null) {
+      Optional<Notification> existing = repository.findFirstByOrderIdAndCustomerIdAndNotificationTypeAndChannelOrderByCreatedAtAsc(
+          orderId, customerId, NotificationType.PAYMENT_FAILED, NotificationChannel.EMAIL);
+      if (existing.isPresent()) return NotificationResponse.from(existing.get());
+    }
+    UUID notificationEventId = orderId == null ? eventId : UUID.nameUUIDFromBytes(
+        ("ahaara-payment-failed:" + orderId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    return createFromEvent(notificationEventId, NotificationType.PAYMENT_FAILED, NotificationChannel.EMAIL,
+        customerId, orderId, recipient, templateValues);
+  }
+
+  public NotificationResponse createPaymentConfirmationFromEvent(UUID sourceEventId, UUID customerId, UUID orderId,
+      String recipient, Map<String, ?> templateValues) {
+    if (sourceEventId != null) {
+      Optional<Notification> existing = repository.findBySourceEventId(sourceEventId);
+      if (existing.isPresent()) return NotificationResponse.from(existing.get());
+    }
+    RenderedTemplate rendered = render(NotificationType.PAYMENT_SUCCESS, NotificationChannel.EMAIL, templateValues);
+    String html = Objects.toString(templateValues.get("paymentConfirmationHtml"), "");
+    Notification notification = new Notification(customerId, orderId, NotificationType.PAYMENT_SUCCESS,
+        NotificationChannel.EMAIL, recipient, rendered.subject(), html.isBlank() ? rendered.message() : html, sourceEventId);
+    Notification saved = repository.save(notification);
+    meterRegistry.counter("notifications.created", "type", saved.getNotificationType().name(), CHANNEL_TAG, saved.getChannel().name()).increment();
+    sendExisting(saved, false, null);
+    return NotificationResponse.from(saved);
+  }
+
+  @Transactional
+  public NotificationResponse createHtmlFromEvent(UUID sourceEventId, NotificationType type, UUID customerId,
+      UUID orderId, String recipient, Map<String, ?> templateValues, String htmlMessage) {
+    if (type == NotificationType.ORDER_CONFIRMED && orderId != null && customerId != null) {
+      Optional<Notification> existingConfirmation = repository.findFirstByOrderIdAndCustomerIdAndNotificationTypeAndChannelOrderByCreatedAtAsc(
+          orderId, customerId, NotificationType.ORDER_CONFIRMED, NotificationChannel.EMAIL);
+      if (existingConfirmation.isPresent()) return NotificationResponse.from(existingConfirmation.get());
+    }
+    if (sourceEventId != null) {
+      Optional<Notification> existing = repository.findBySourceEventId(sourceEventId);
+      if (existing.isPresent()) return NotificationResponse.from(existing.get());
+    }
+    RenderedTemplate rendered = render(type, NotificationChannel.EMAIL, templateValues);
+    // Persist order confirmation first; SMTP is dispatched asynchronously after
+    // the durable source event transaction commits. This prevents event retries
+    // from resending an email whose SMTP call succeeded before a DB rollback.
+    Instant scheduledAt = type == NotificationType.ORDER_CONFIRMED ? Instant.now() : null;
+    Notification notification = new Notification(customerId, orderId, type, NotificationChannel.EMAIL,
+        recipient, rendered.subject(), htmlMessage, sourceEventId, scheduledAt);
+    Notification saved = repository.save(notification);
+    meterRegistry.counter("notifications.created", "type", saved.getNotificationType().name(), CHANNEL_TAG, saved.getChannel().name()).increment();
+    if (type != NotificationType.ORDER_CONFIRMED) sendExisting(saved, false, null);
+    return NotificationResponse.from(saved);
+  }
+
   private void sendExisting(Notification notification, boolean simulateFailure, String failureReason) {
     if (notification.getStatus() != NotificationStatus.PENDING) {
       throw new InvalidNotificationStateException("Only PENDING notifications can be sent");
@@ -184,7 +240,7 @@ public class NotificationService {
       notification.markSent(Instant.now());
       meterRegistry.counter("notifications.sent", CHANNEL_TAG, notification.getChannel().name()).increment();
     } catch (RuntimeException ex) {
-      notification.markFailed(ex.getMessage());
+      notification.markFailed(ex instanceof EmailDeliveryException ? "Email delivery failed" : "Notification delivery failed");
       meterRegistry.counter(NOTIFICATIONS_FAILED, CHANNEL_TAG, notification.getChannel().name()).increment();
     }
   }

@@ -44,7 +44,11 @@ public class InventoryController {
   @org.springframework.security.access.prepost.PreAuthorize("T(com.metaarch.sync.PublicApiSecurity).administrator() || @inventoryAccess.locationAdmin(authentication) || @inventoryAccess.storeManager(authentication)")
   @GetMapping PageResponse<InventoryResponse> list(@RequestParam(required = false) String storeId, @RequestParam(required = false) InventoryStatus status, @PageableDefault(size = 50, sort = "updatedAt") Pageable pageable, org.springframework.security.core.Authentication auth) {
     if(storeId!=null&&!storeId.isBlank()){access.requireStore(auth,storeId);return service.list(storeId,status,pageable);}
-    if(access.global(auth) || access.globalAdmin(auth))return service.list(null,status,pageable);
+    // Keep a scoped principal scoped even if another authority was accidentally
+    // copied into its token; do not let a location user enumerate all stock.
+    if (access.locationAdmin(auth) || access.storeManager(auth)) return service.listStores(access.allowedStores(auth),status,pageable);
+    if(access.global(auth))return service.list(null,status,pageable);
+    if(access.globalAdmin(auth))return service.listStores(access.allowedStores(auth),status,pageable);
     return service.listStores(access.allowedStores(auth),status,pageable);
   }
 }

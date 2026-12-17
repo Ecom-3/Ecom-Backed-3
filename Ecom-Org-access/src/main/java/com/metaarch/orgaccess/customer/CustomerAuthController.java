@@ -45,6 +45,16 @@ public class CustomerAuthController {
     try {
       AuthResponse staff=authService.authenticate(new LoginRequest(input.email(), input.password()));
       var account=identities.requireUser(staff.username());
+      // This endpoint is also used by the legacy web sign-in form. Keep its
+      // response contract compatible while authenticating staff with the
+      // same identity provider as the newer customer login flow.
+      return staffSession(staff, account);
+    } catch (AuthenticationException staffAuthenticationFailed) {
+      return service.login(input);
+    }
+  }
+
+  private Map<String,Object> staffSession(AuthResponse staff, com.metaarch.orgaccess.identity.UserAccount account) {
       String role=staff.roles().stream()
           .filter(value -> value.startsWith("ROLE_"))
           .map(value -> value.substring("ROLE_".length()).toLowerCase(java.util.Locale.ROOT).replace('_','-'))
@@ -65,9 +75,6 @@ public class CustomerAuthController {
       response.put("roles",staff.roles());
       response.put("expiresInMillis",staff.expiresInMillis());
       return response;
-    } catch (AuthenticationException staffAuthenticationFailed) {
-      return service.login(input);
-    }
   }
   @PostMapping("/otp/send") public Object send(@Valid @RequestBody Send input, HttpServletRequest request) {
     service.rate("ip:"+request.getRemoteAddr(),30); return service.send(input);

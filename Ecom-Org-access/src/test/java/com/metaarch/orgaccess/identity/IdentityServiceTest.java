@@ -345,7 +345,7 @@ class IdentityServiceTest {
     when(memberships.findByLocationIdIgnoreCaseAndRole_Name("hyderabad", "STORE_MANAGER")).thenReturn(List.of());
     assertThatThrownBy(() -> service.createManagedStoreManager(unassignedStore, "location-admin"))
         .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
-        .hasMessageContaining("already assigned within your location");
+        .hasMessageContaining("within your assigned location");
     org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any(UserAccount.class));
   }
 

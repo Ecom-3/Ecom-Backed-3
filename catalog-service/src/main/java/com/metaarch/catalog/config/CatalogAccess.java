@@ -129,17 +129,17 @@ public class CatalogAccess {
   }
 
   public boolean canCreateStore(Authentication auth, String location) {
-    return global(auth) || (locationAdmin(auth) && inLocation(auth, location));
+    return (global(auth) && !globalAdmin(auth)) || (locationAdmin(auth) && inLocation(auth, location));
   }
 
   public String authorizedStoreLocation(Authentication auth, String requestedLocation) {
-    if (global(auth)) return requestedLocation;
+    if (global(auth) && !globalAdmin(auth)) return requestedLocation;
     String assignedLocation = location(auth);
     return locationAdmin(auth) && sameLocation(assignedLocation, requestedLocation) ? assignedLocation : null;
   }
 
   public boolean canUpdateStore(Authentication auth, String storeId, String requestedLocation) {
-    if (global(auth)) return true;
+    if (global(auth) && !globalAdmin(auth)) return true;
     if (storeId == null || storeId.isBlank() || requestedLocation == null || requestedLocation.isBlank()) return false;
     return stores.findById(storeId.trim()).map(store -> {
       String persistedLocation = store.getLocation();
@@ -163,7 +163,7 @@ public class CatalogAccess {
   }
 
   public boolean canReadStore(Authentication auth, String storeId) {
-    return auth == null || !auth.isAuthenticated() || has(auth, "ROLE_ANONYMOUS") || canManageStore(auth, storeId)
+    return auth == null || !auth.isAuthenticated() || has(auth, "ROLE_ANONYMOUS") || global(auth) || canManageStore(auth, storeId)
         || hasAny(auth, Set.of("ROLE_CUSTOMER", "ROLE_DELIVERY_PARTNER"));
   }
 

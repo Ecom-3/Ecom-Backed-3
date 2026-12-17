@@ -34,7 +34,7 @@ class StoreLocationAdminIntegrationTest {
     mvc.perform(post("/api/v1/stores").with(locationAdmin()).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsString(request)))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.location").value("Hyderabad"))
+        .andExpect(jsonPath("$.location").value("hyderabad"))
         .andExpect(jsonPath("$.address").value("10 Test Road, Hyderabad"))
         .andExpect(jsonPath("$.deliveryEnabled").value(true))
         .andExpect(jsonPath("$.pickupEnabled").value(false))

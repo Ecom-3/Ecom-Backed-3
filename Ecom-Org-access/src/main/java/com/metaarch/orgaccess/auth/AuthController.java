@@ -22,10 +22,18 @@ public class AuthController {
   }
 
   @PostMapping("/login")
-  public AuthResponse login(@RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
-    customers.rate("legacy-ip:"+http.getRemoteAddr(),60);
-    customers.rate("legacy-login:"+String.valueOf(request.username()).trim().toLowerCase(java.util.Locale.ROOT),10);
-    return authService.authenticate(request);
+  public Object login(@RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+    customers.rate("ip:"+http.getRemoteAddr(),60);
+    String identifier=String.valueOf(request.username()).trim().toLowerCase(java.util.Locale.ROOT);
+    customers.rate("legacy-login:"+identifier,10);
+    try {
+      return authService.authenticate(request);
+    } catch (org.springframework.security.core.AuthenticationException staffAuthenticationFailed) {
+      String password=request.password();
+      if (request.username()==null || password==null) throw staffAuthenticationFailed;
+      return customers.login(new com.metaarch.orgaccess.customer.CustomerAuthController.Login(
+          request.username(), password));
+    }
   }
 
   @PostMapping("/register")

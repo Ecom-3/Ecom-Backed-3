@@ -43,9 +43,9 @@ class StoreDeliveryLocationTest {
   }
   @Test void storeLocationIsStableFallbackDespiteOtherRegionMappings(){
     store();var legacy=zone(18,null);when(zones.findById(18L)).thenReturn(Optional.of(legacy));
-    assertThat(service.getZoneLocation(18L).locationId()).isEqualTo("Hyderabad");
+    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing or ambiguous");
     when(zones.findMappedLocationIdsForStoreRegion("Hyderabad")).thenReturn(List.of("hyderabad","another-location"));
-    assertThat(service.getZoneLocation(18L).locationId()).isEqualTo("Hyderabad");
+    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing or ambiguous");
   }
   @Test void explicitMappingIsPreserved(){
     when(zones.findById(18L)).thenReturn(Optional.of(zone(18,"hyderabad")));

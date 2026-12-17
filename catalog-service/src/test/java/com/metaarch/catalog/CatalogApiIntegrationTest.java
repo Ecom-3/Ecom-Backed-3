@@ -11,7 +11,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 class CatalogApiIntegrationTest {
  @Autowired MockMvc mvc; @Autowired ObjectMapper json; @Autowired StoreRepository stores;
  @Test void catalogCrudAndValidationRules() throws Exception {
-  mvc.perform(post("/api/v1/stores").with(jwt().authorities(() -> "ROLE_GLOBAL_ADMIN")).contentType(MediaType.APPLICATION_JSON).content("""
+  mvc.perform(post("/api/v1/stores").with(jwt().authorities(() -> "ROLE_SUPER_ADMIN")).contentType(MediaType.APPLICATION_JSON).content("""
     {"id":"store-client-demo","name":"Client Demo Store","location":"Hyderabad","address":"Ameerpet, Hyderabad, Telangana, India","latitude":17.4375000,"longitude":78.4482000,"provider":"OPENSTREETMAP","providerPlaceId":"demo-place","deliveryEnabled":true,"pickupEnabled":true,"active":true}
     """)).andExpect(status().isCreated()).andExpect(jsonPath("$.id").value("store-client-demo")).andExpect(jsonPath("$.latitude").value(17.4375000));
   mvc.perform(get("/api/v1/stores").param("active","true")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").exists());
@@ -20,7 +20,7 @@ class CatalogApiIntegrationTest {
     """)).andExpect(status().isCreated()).andExpect(jsonPath("$.slug").value("phones")).andReturn().getResponse().getContentAsString());
   String categoryId=category.get("id").asText();
   JsonNode product=json.readTree(mvc.perform(post("/api/v1/products").with(jwt().authorities(() -> "ROLE_GLOBAL_ADMIN")).contentType(MediaType.APPLICATION_JSON).content("""
-    {"categoryId":"%s","name":"Example Phone","slug":"example-phone","sku":"PHONE-001","description":"Example","brand":"MetaArch","status":"ACTIVE"}
+    {"categoryId":"%s","name":"Example Phone","slug":"example-phone","sku":"PHONE-001","description":"Example","brand":"MetaArch","status":"ACTIVE","globalProduct":true}
     """.formatted(categoryId))).andExpect(status().isCreated()).andExpect(jsonPath("$.categoryId").value(categoryId)).andReturn().getResponse().getContentAsString());
   String productId=product.get("id").asText();
   mvc.perform(post("/api/v1/products/{id}/variants",productId).with(jwt().authorities(() -> "ROLE_GLOBAL_ADMIN")).contentType(MediaType.APPLICATION_JSON).content("""

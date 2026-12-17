@@ -12,7 +12,7 @@ spring:
       mode: never
 
   datasource:
-    url: jdbc:mysql://localhost:3306/notification-service?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:notification-service}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:root}
     password: ${MYSQL_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -33,16 +33,21 @@ spring:
     enabled: false
     baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:true}
   mail:
-    host: smtp.gmail.com
-    port: 587
-    username: audienceverdict@gmail.com
-    password: hzud dodf lzzh qbkg
+    host: ${SMTP_HOST:smtp.zeptomail.in}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:emailapikey}
+    password: ${SMTP_PASSWORD:}
     properties:
-      mail.smtp.auth: true
-      mail.smtp.starttls.enable: true
-      mail.smtp.starttls.required: true
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${SMTP_STARTTLS:true}
       mail.smtp.ssl.enable: false
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+  mail.from: ${SMTP_FROM:support@ahaara.co}
 app:
+  public-site-url: ${PUBLIC_SITE_URL:https://ahaara.co}
   jwt:
     secret: ${JWT_SECRET:change-this-secret-to-a-long-random-string}
     issuer: ${JWT_ISSUER:org-access}
@@ -50,6 +55,10 @@ org-access:
   service:
     url: ${ORG_ACCESS_SERVICE_URL:http://localhost:53310}
     token: ${ORG_ACCESS_TOKEN:}
+customer-profile:
+  service:
+    url: ${CUSTOMER_PROFILE_SERVICE_URL:http://localhost:58088}
+    key: ${CUSTOMER_PROFILE_LOOKUP_KEY:${PAYMENT_SYNC_KEY:}}
 notification:
   sending:
     enabled: ${NOTIFICATION_SENDING_ENABLED:true}

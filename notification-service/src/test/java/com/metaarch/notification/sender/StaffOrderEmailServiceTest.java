@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 
 class StaffOrderEmailServiceTest {
@@ -56,7 +57,7 @@ class StaffOrderEmailServiceTest {
     verifyNoInteractions(recipients, mail);
 
     when(recipients.findRecipients("store-1", "hyderabad")).thenReturn(List.of("manager@example.com"));
-    doThrow(new RuntimeException("smtp unavailable")).when(mail).send(any(SimpleMailMessage.class));
+    doThrow(new org.springframework.mail.MailAuthenticationException("smtp unavailable")).when(mail).send(any(SimpleMailMessage.class));
     service.notifyStaff(event("hyderabad"));
   }
 

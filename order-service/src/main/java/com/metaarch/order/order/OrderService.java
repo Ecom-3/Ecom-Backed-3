@@ -207,11 +207,14 @@ public class OrderService {
         || event.amount() == null || event.amount().compareTo(order.getTotalAmount()) != 0 || !"INR".equals(event.currency())) {
       throw new InvalidOrderStateException("Payment confirmation does not match order");
     }
+    if (event.eventType() == com.metaarch.order.event.PaymentEventType.PAYMENT_REFUND_INITIATED
+        || event.eventType() == com.metaarch.order.event.PaymentEventType.PAYMENT_REFUND_COMPLETED) return;
     PaymentStatus next = switch (event.eventType()) {
       case PAYMENT_SUCCESS -> PaymentStatus.SUCCESS;
       case PAYMENT_FAILED -> PaymentStatus.FAILED;
       case PAYMENT_REFUNDED -> PaymentStatus.REFUNDED;
       case PAYMENT_INITIATED -> PaymentStatus.PENDING;
+      case PAYMENT_REFUND_INITIATED, PAYMENT_REFUND_COMPLETED -> throw new IllegalStateException("Refund lifecycle events do not change order payment status");
     };
     if (!next.name().equals(event.status().name())) throw new InvalidOrderStateException("Payment event status mismatch");
     PaymentStatus current = order.getPaymentStatus();
@@ -306,7 +309,14 @@ public class OrderService {
       orderSubtotal,
       request.deliveryMethod());
     order.setDeliveryZoneId(quote.deliveryZoneId());
-    order.setLocationId(trimToNull(quote.locationId()));
+    String locationId = trimToNull(quote.locationId());
+    if (locationId == null && quote.deliveryZoneId() != null) {
+      locationId = catalogDeliveryQuoteClient.resolveLocation(quote.deliveryZoneId()).locationId();
+    }
+    if (locationId == null || locationId.isBlank()) {
+      throw new DeliveryQuoteVerificationException("Delivery zone has no authoritative location mapping.");
+    }
+    order.setLocationId(locationId);
     order.setCalculatedDistanceKm(scaleOrNull(quote.distanceKm(), 2));
     order.setRouteDistanceMeters(quote.routeDistanceMeters());
     order.setRouteDurationSeconds(quote.routeDurationSeconds());

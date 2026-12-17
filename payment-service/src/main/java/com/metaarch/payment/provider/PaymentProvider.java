@@ -15,8 +15,15 @@ public interface PaymentProvider {
   enum Status { PENDING, SUCCEEDED, FAILED }
   record Confirmation(String providerPaymentId, UUID orderId, BigDecimal amount,
                       String currency, Status status, String evidenceId) {}
-  record RefundRequest(String providerPaymentId, BigDecimal amount, String currency, String idempotencyKey) {}
+  record RefundRequest(String providerPaymentId, BigDecimal amount, String currency, String idempotencyKey, String reason) {
+    public RefundRequest(String providerPaymentId, BigDecimal amount, String currency, String idempotencyKey) {
+      this(providerPaymentId, amount, currency, idempotencyKey, null);
+    }
+  }
   record RefundConfirmation(String providerRefundId, String providerPaymentId,
                             BigDecimal amount, String currency, Status status, String evidenceId) {}
-  record VerifiedWebhook(String eventId, String providerPaymentId) {}
+  record VerifiedWebhook(String eventId, String providerPaymentId, String eventType, String refundId,
+                         BigDecimal refundAmount, String refundStatus) {
+    public VerifiedWebhook(String eventId, String providerPaymentId) { this(eventId, providerPaymentId, null, null, null, null); }
+  }
 }

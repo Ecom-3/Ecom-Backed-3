@@ -10,7 +10,7 @@ spring:
         add-to-simple-url-handler-mapping: true
         cors-configurations:
           '[/**]':
-            allowedOriginPatterns: "*"
+            allowedOrigins: "${FRONTEND_ALLOWED_ORIGINS}"
             allowedMethods:
               - GET
               - POST
@@ -26,6 +26,10 @@ spring:
             allowCredentials: true
             maxAge: 3600
       routes:
+        - id: payment-webhooks
+          uri: lb://payment-service
+          predicates:
+            - Path=/api/v1/payments/webhooks/**
         - id: customer-profile-service
           uri: lb://customer-profile-service
           predicates:

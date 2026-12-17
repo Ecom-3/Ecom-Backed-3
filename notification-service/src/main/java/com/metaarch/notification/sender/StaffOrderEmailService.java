@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
@@ -46,8 +47,8 @@ public class StaffOrderEmailService {
         message.setSubject(StaffOrderEmailTemplate.subject(event));
         message.setText(StaffOrderEmailTemplate.body(event));
         mailSender.send(message);
-      } catch (RuntimeException ex) {
-        log.error("Staff order email failed. orderId={}, recipient={}", event.orderId(), email, ex);
+      } catch (MailException ex) {
+        log.error("Staff order email delivery failed. orderId={}, recipient={}", event.orderId(), email);
       }
     }
   }

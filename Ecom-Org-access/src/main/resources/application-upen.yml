@@ -59,9 +59,9 @@ management:
       application: ${spring.application.name}
 
 # SMTP is disabled until a host and sender are supplied. No OTP is logged or returned.
-spring.mail.host: ${SMTP_HOST:}
+spring.mail.host: ${SMTP_HOST:smtp.zeptomail.in}
 spring.mail.port: ${SMTP_PORT:587}
-spring.mail.username: ${SMTP_USERNAME:}
+spring.mail.username: ${SMTP_USERNAME:emailapikey}
 spring.mail.password: ${SMTP_PASSWORD:}
 spring.mail.properties.mail.smtp.auth: ${SMTP_AUTH:true}
 spring.mail.properties.mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
@@ -70,7 +70,7 @@ spring.mail.properties.mail.smtp.ssl.enable: ${SMTP_SSL:false}
 spring.mail.properties.mail.smtp.connectiontimeout: 5000
 spring.mail.properties.mail.smtp.timeout: 5000
 spring.mail.properties.mail.smtp.writetimeout: 5000
-app.otp.mail-from: ${SMTP_FROM:}
+app.otp.mail-from: ${SMTP_FROM:support@ahaara.co}
 app.otp.sms-url: ${SMS_OTP_URL:}
 app.otp.sms-token: ${SMS_OTP_TOKEN:}
 # Prevent framework request/response debug logging from recording authentication payloads.

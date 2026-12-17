@@ -8,8 +8,8 @@ spring:
 
   datasource:
     url: "jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:users_roles}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
-    username: ${MYSQL_USERNAME:root}
-    password: ${MYSQL_PASSWORD:root}
+    username: ${MYSQL_USERNAME}
+    password: ${MYSQL_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
@@ -37,7 +37,7 @@ spring:
 app:
   jwt:
     # Shared with services that validate org-access tokens.
-    secret: "${JWT_SECRET:change-this-secret-to-a-long-random-string}"
+    secret: "${JWT_SECRET}"
 
 # Downstream services called by the delivery-partner operations endpoints.
 # Host defaults for native runs; override with container hostnames in Docker.

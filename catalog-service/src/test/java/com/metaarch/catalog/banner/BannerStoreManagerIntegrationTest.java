@@ -31,7 +31,7 @@ class BannerStoreManagerIntegrationTest {
     String otherStore = saveStore("store-" + UUID.randomUUID(), "Hyderabad");
     var manager = manager(ownStore);
     String ownId = create("SM10 own", ownStore, manager);
-    String otherId = create("SM10 other", otherStore, globalAdmin());
+    String otherId = create("SM10 other", otherStore, superAdmin());
     String globalId = createGlobal();
 
     mvc.perform(get("/api/v1/banners").param("all", "true").with(manager))
@@ -86,4 +86,5 @@ class BannerStoreManagerIntegrationTest {
     return jwt().authorities(() -> "ROLE_STORE_MANAGER", () -> "SCOPE_STORE:" + store);
   }
   private org.springframework.test.web.servlet.request.RequestPostProcessor globalAdmin() { return jwt().authorities(() -> "ROLE_GLOBAL_ADMIN"); }
+  private org.springframework.test.web.servlet.request.RequestPostProcessor superAdmin() { return jwt().authorities(() -> "ROLE_SUPER_ADMIN"); }
 }

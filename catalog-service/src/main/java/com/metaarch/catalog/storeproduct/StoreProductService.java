@@ -23,6 +23,7 @@ import java.util.*; import com.metaarch.catalog.exception.*; import com.metaarch
   return mappings.findAll().stream()
       .filter(m->("global-store".equalsIgnoreCase(m.getStoreId())
           ? m.getProduct().isGlobalProduct() : activeStoreIds.contains(m.getStoreId())))
+      .filter(StoreProduct::isAvailable)
       .filter(m->m.getProduct().getStatus()==com.metaarch.catalog.product.ProductStatus.ACTIVE)
       .filter(m->storeId==null||storeId.isBlank()||m.getStoreId().equalsIgnoreCase(storeId))
       .filter(m->productId==null||m.getProduct().getId().equals(productId))

@@ -92,12 +92,16 @@ if [[ ! -f "$environment_file" && -z "${ENV_FILE:-}" && -f "$SCRIPT_DIR/env" ]];
 fi
 import_env_file "$environment_file"
 
+LOCAL_FRONTEND_ORIGINS='http://localhost:55174,http://127.0.0.1:55174,http://localhost:55173,http://127.0.0.1:55173,http://localhost:3000,http://127.0.0.1:3000'
+FRONTEND_ALLOWED_ORIGINS="${FRONTEND_ALLOWED_ORIGINS:+${FRONTEND_ALLOWED_ORIGINS},}${LOCAL_FRONTEND_ORIGINS}"
+export FRONTEND_ALLOWED_ORIGINS
+
 MYSQL_HOST="${MYSQL_HOST:-localhost}"
 MYSQL_PORT="${MYSQL_PORT:-3306}"
 MYSQL_USERNAME="${MYSQL_USERNAME:-root}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-}"
 KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}"
-SERVER_ADDRESS="${SERVER_ADDRESS:-127.0.0.1}"
+SERVER_ADDRESS="${SERVER_ADDRESS:-0.0.0.0}"
 EUREKA_INSTANCE_HOSTNAME="${EUREKA_INSTANCE_HOSTNAME:-127.0.0.1}"
 EUREKA_INSTANCE_IP_ADDRESS="${EUREKA_INSTANCE_IP_ADDRESS:-127.0.0.1}"
 EUREKA_INSTANCE_PREFER_IP_ADDRESS="${EUREKA_INSTANCE_PREFER_IP_ADDRESS:-true}"
@@ -492,7 +496,7 @@ assert_sync_schemas() {
             order-service) schema=order-service; lock_table=sync_receiver_lock ;;
             payment-service) schema=payment_service; lock_table=sync_receiver_lock ;;
             fulfillment-service) schema=fulfillment-service; lock_table=sync_receiver_lock ;;
-            notification-service) schema=notification_service; lock_table=sync_receiver_lock ;;
+            notification-service) schema=notification-service; lock_table=sync_receiver_lock ;;
             *) continue ;;
         esac
         if [[ "$service" == cart-service ]]; then

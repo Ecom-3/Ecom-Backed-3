@@ -1,6 +1,31 @@
 server:
   port: ${SERVER_PORT:53314}
 
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER:org-access}
+
+sync:
+  service: payment-service
+  keys:
+    order-service: ${ORDER_SYNC_KEY:}
+    payment-service: ${PAYMENT_SYNC_KEY:}
+    fulfillment-service: ${FULFILLMENT_SYNC_KEY:}
+  targets:
+    order-service: ${ORDER_SERVICE_URL:http://localhost:53311}
+    payment-service: ${PAYMENT_SERVICE_URL:http://localhost:53314}
+    fulfillment-service: ${FULFILLMENT_SERVICE_URL:http://localhost:53315}
+    notification-service: ${NOTIFICATION_SERVICE_URL:http://localhost:53317}
+  routes:
+    payment: order-service,fulfillment-service,notification-service
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  mode: ${RAZORPAY_MODE:test}
+
 spring:
   sql:
     init:
@@ -8,8 +33,8 @@ spring:
 
   datasource:
     url: "jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/payment_service?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
-    username: ${MYSQL_USERNAME:root}
-    password: ${MYSQL_PASSWORD:root}
+    username: ${MYSQL_USERNAME}
+    password: ${MYSQL_PASSWORD}
 
   jpa:
     open-in-view: false

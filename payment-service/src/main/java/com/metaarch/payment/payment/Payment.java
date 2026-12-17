@@ -18,6 +18,10 @@ public class Payment extends AuditedEntity {
   @Column(nullable = false, length = 3) private String currency;
   @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(name = "payment_method", nullable = false, length = 30) private PaymentMethod paymentMethod;
   @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(nullable = false, length = 30) private PaymentStatus status;
+  @Column(name = "razorpay_order_id", length = 128, unique = true) private String razorpayOrderId;
+  @Column(name = "razorpay_payment_id", length = 128, unique = true) private String razorpayPaymentId;
+  @Column(name = "signature_verified", nullable = false) private boolean signatureVerified;
+  @Column(name = "refunded_amount", nullable = false, precision = 19, scale = 2) private BigDecimal refundedAmount = BigDecimal.ZERO;
   @OneToMany(mappedBy = "payment", cascade = CascadeType.ALL, orphanRemoval = true) private List<PaymentTransaction> transactions = new ArrayList<>();
 
   protected Payment() { }
@@ -40,7 +44,16 @@ public class Payment extends AuditedEntity {
   public String getCurrency() { return currency; }
   public PaymentMethod getPaymentMethod() { return paymentMethod; }
   public PaymentStatus getStatus() { return status; }
+  public String getRazorpayOrderId() { return razorpayOrderId; }
+  public String getRazorpayPaymentId() { return razorpayPaymentId; }
+  public boolean isSignatureVerified() { return signatureVerified; }
+  public BigDecimal getRefundedAmount() { return refundedAmount == null ? BigDecimal.ZERO : refundedAmount; }
+  public void setRazorpayOrderId(String value) { razorpayOrderId = value; }
+  public void setRazorpayPaymentId(String value) { razorpayPaymentId = value; }
+  public void setSignatureVerified(boolean value) { signatureVerified = value; }
+  public void setRefundedAmount(BigDecimal value) { refundedAmount = value; }
   public void setStatus(PaymentStatus status) { this.status = status; }
+  public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
   public List<PaymentTransaction> getTransactions() { return transactions; }
   public void addTransaction(PaymentTransaction transaction) { transaction.setPayment(this); transactions.add(transaction); }
 }

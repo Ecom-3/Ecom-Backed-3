@@ -31,6 +31,7 @@ class StaffProvisioningPersistenceTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired IdentityService identities;
   @MockBean PasswordEncoder passwordEncoder;
+  @MockBean CatalogStoreScopeClient catalogStoreScopeClient;
 
   @BeforeEach
   void setUp() {

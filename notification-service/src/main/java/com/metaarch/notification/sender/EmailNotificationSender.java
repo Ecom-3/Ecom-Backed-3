@@ -1,29 +1,45 @@
 package com.metaarch.notification.sender;
 
 import com.metaarch.notification.notification.*;
-import org.slf4j.*;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import java.nio.charset.StandardCharsets;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EmailNotificationSender implements NotificationSender {
-  private static final Logger log = LoggerFactory.getLogger(EmailNotificationSender.class);
   private final JavaMailSender mailSender;
   private final String from;
   public EmailNotificationSender(JavaMailSender mailSender, @Value("${SMTP_FROM:${MAIL_FROM:}}") String from) { this.mailSender = mailSender; this.from = from == null ? "" : from.trim(); }
   public NotificationChannel channel() { return NotificationChannel.EMAIL; }
   public void send(Notification notification) {
     if (notification.getRecipient() == null || notification.getRecipient().isBlank()) {
-      log.warn("Email notification has no recipient. orderId={}", notification.getOrderId());
-      return;
+      throw new EmailDeliveryException("Email recipient is missing", new IllegalArgumentException("Email recipient is missing"));
     }
-    SimpleMailMessage message = new SimpleMailMessage();
-    if (!from.isBlank()) message.setFrom(from);
-    message.setTo(notification.getRecipient());
-    message.setSubject(notification.getSubject());
-    message.setText(notification.getMessage());
-    mailSender.send(message);
+    try {
+      MimeMessage message = mailSender.createMimeMessage();
+      MimeMessageHelper helper = new MimeMessageHelper(message, StandardCharsets.UTF_8.name());
+      if (!from.isBlank()) helper.setFrom(from);
+      helper.setTo(notification.getRecipient());
+      helper.setSubject(notification.getSubject());
+      boolean htmlReceipt = notification.getNotificationType() == NotificationType.ORDER_CONFIRMED;
+      if (htmlReceipt) {
+        message.setContent(notification.getMessage(), "text/html; charset=UTF-8");
+        message.setHeader("Content-Type", "text/html; charset=UTF-8");
+      }
+      else helper.setText(notification.getMessage(), false);
+      mailSender.send(message);
+    } catch (MessagingException ex) {
+      throw new EmailDeliveryException("Email delivery failed", ex);
+    } catch (MailException ex) {
+      // Provider exceptions can contain SMTP responses or server details. Keep
+      // the exception visible to the dispatcher without persisting its message.
+      throw new EmailDeliveryException("Email delivery failed", ex);
+    }
   }
+
 }

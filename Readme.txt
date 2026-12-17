@@ -66,11 +66,16 @@ or ./tools/kafka) when its Unix launcher and KRaft config are present.
 Unlike the Windows launcher, it does not start a system MySQL service and
 will not kill untracked processes to clear a port.
 
-For a single-host Linux deployment, services bind to and register with Eureka
-as 127.0.0.1 by default, so the local gateway can reach them without exposing
-their application ports. If services run on separate hosts, set SERVER_ADDRESS,
-EUREKA_INSTANCE_HOSTNAME, and EUREKA_INSTANCE_IP_ADDRESS in .env to addresses
-reachable between those hosts before starting the launcher.
+The Windows launcher binds backend services to all network interfaces by
+default for same-LAN device access. Allow their TCP ports through Windows
+Firewall for LocalSubnet (run PowerShell as Administrator):
+
+    New-NetFirewallRule -DisplayName 'Ecom backend LAN' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 55173,53310,53311,53314,53315,53317,58082,58087,58088,58089,58091,58095,58761,58888 -RemoteAddress LocalSubnet -Profile Any
+
+The frontend uses port 55173. Use the PC's LAN IP with the relevant service
+port, such as http://192.168.1.20:58082 for the gateway. Set SERVER_ADDRESS in
+.env to change the bind address. The Unix launcher uses SERVER_ADDRESS for its
+services as well.
 
 
 Role	Example username
@@ -82,7 +87,8 @@ Delivery partner	deliverypartner
 Customer	demo.customer@example.com
 Customer	priya.nair@example.com
 
-password : admin123
+The example accounts above are local development seed accounts only. Their
+credentials are not production credentials; do not deploy seeded demo users.
 
 sudo chown -R "$(id -un):$(id -gn)" http-sync/target
 sh ./run-all-services.sh

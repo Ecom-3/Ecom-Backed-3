@@ -1,8 +1,13 @@
 server:
   port: 53314
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  mode: ${RAZORPAY_MODE:test}
 app:
   jwt:
-    secret: "${JWT_SECRET:change-this-secret-to-a-long-random-string}"
+    secret: "${JWT_SECRET}"
     issuer: org-access
 
 spring:
@@ -17,9 +22,9 @@ spring:
       mode: never
 
   datasource:
-    url: "jdbc:mysql://localhost:3306/payment_service?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
-    username: "root"
-    password: ${MYSQL_PASSWORD:root}
+    url: "jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/payment_service?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
+    username: ${MYSQL_USERNAME}
+    password: ${MYSQL_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:

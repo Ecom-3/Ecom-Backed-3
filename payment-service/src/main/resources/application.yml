@@ -66,3 +66,9 @@ sync:
     notification-service: ${NOTIFICATION_SERVICE_URL:http://localhost:53317}
   routes:
     payment: order-service,fulfillment-service,notification-service
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  mode: ${RAZORPAY_MODE:test}

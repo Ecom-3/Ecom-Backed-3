@@ -26,7 +26,7 @@ class CustomerLoginMethodsTest {
     when(db.queryForList(anyString(),anyString(),anyString())).thenReturn(List.of());
     assertThrows(ResponseStatusException.class,()->service.login(new CustomerAuthController.Login("9876543210","wrong")));
     verify(db).queryForList(contains("REGEXP_REPLACE(u.mobile"),eq("919876543210"),eq("9876543210"));
-    verify(service).rate("login:+919876543210",10);
+    verify(service).rate("login:9876543210",10);
   }
   @Test void ambiguousMobileCannotChooseAnArbitraryCustomer() {
     doNothing().when(service).rate(anyString(),anyInt());

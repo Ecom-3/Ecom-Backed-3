@@ -67,7 +67,7 @@ class CouponLocationAdminIntegrationTest {
     mvc.perform(patch("/api/v1/coupons/{id}/status", id).with(locationAdmin()).contentType(MediaType.APPLICATION_JSON)
         .content("{\"status\":\"ACTIVE\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
 
-    mvc.perform(post("/api/v1/coupons").with(globalAdmin()).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post("/api/v1/coupons").with(superAdmin()).contentType(MediaType.APPLICATION_JSON)
         .content(coupon("LA31-GLOBAL", "STORE", "Hyderabad", "store-hyd")))
         .andExpect(status().isCreated()).andExpect(jsonPath("$.scope").value("STORE"));
   }
@@ -108,5 +108,9 @@ class CouponLocationAdminIntegrationTest {
 
   private org.springframework.test.web.servlet.request.RequestPostProcessor globalAdmin() {
     return jwt().authorities(() -> "ROLE_GLOBAL_ADMIN");
+  }
+
+  private org.springframework.test.web.servlet.request.RequestPostProcessor superAdmin() {
+    return jwt().authorities(() -> "ROLE_SUPER_ADMIN");
   }
 }

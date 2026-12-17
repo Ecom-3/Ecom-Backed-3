@@ -2,7 +2,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet('start', 'stop', 'restart')]
     [string]$Action = 'start',
-    [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
+    [Parameter(Position = 1)]
     [string[]]$Service = @(),
     [string]$MysqlHost = "localhost",
     [string]$MysqlPort = "3306",
@@ -10,6 +10,7 @@ param(
     [string]$MysqlPassword = $env:MYSQL_PASSWORD,
     [string]$EnvFile,
     [string]$KafkaBootstrapServers = "localhost:9092",
+    [string]$ServerAddress = $env:SERVER_ADDRESS,
     [switch]$EnableLegacyAlerts,
     [switch]$StartFrontend,
     [switch]$IsolatedTest,
@@ -17,6 +18,11 @@ param(
     [string]$PinnedRelease,
     [switch]$BrowserQualification
 )
+
+# Accept both `-Service payment-service notification-service` and a comma
+# separated list. Treating an unknown explicit selector as "all" can stop
+# unrelated elevated services, so reject it below instead.
+$Service = @($Service | ForEach-Object { ([string]$_ -split ',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 $rootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoDir = Split-Path -Parent $rootDir
@@ -76,15 +82,21 @@ if ($EnvFile) {
 } elseif (-not $IsolatedTest -and (Test-Path -LiteralPath (Join-Path $rootDir '.env'))) {
     Import-ServiceEnvironment -Path (Join-Path $rootDir '.env')
 }
+if (-not $IsolatedTest) {
+    $localFrontendOrigins = @('http://localhost:55174','http://127.0.0.1:55174','http://localhost:55173','http://127.0.0.1:55173','http://localhost:3000','http://127.0.0.1:3000')
+    $configuredFrontendOrigins = @(([Environment]::GetEnvironmentVariable('FRONTEND_ALLOWED_ORIGINS','Process') -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $env:FRONTEND_ALLOWED_ORIGINS = @($configuredFrontendOrigins + $localFrontendOrigins | Select-Object -Unique) -join ','
+}
 foreach ($setting in @{
     MysqlHost='MYSQL_HOST'; MysqlPort='MYSQL_PORT'; MysqlUsername='MYSQL_USERNAME';
-    MysqlPassword='MYSQL_PASSWORD'; KafkaBootstrapServers='KAFKA_BOOTSTRAP_SERVERS'
+    MysqlPassword='MYSQL_PASSWORD'; KafkaBootstrapServers='KAFKA_BOOTSTRAP_SERVERS'; ServerAddress='SERVER_ADDRESS'
 }.GetEnumerator()) {
     $configuredValue = [Environment]::GetEnvironmentVariable($setting.Value, 'Process')
     if (-not $PSBoundParameters.ContainsKey($setting.Key) -and -not [string]::IsNullOrEmpty($configuredValue)) {
         Set-Variable -Name $setting.Key -Value $configuredValue
     }
 }
+if ([string]::IsNullOrWhiteSpace($ServerAddress)) { $ServerAddress = '0.0.0.0' }
 $localDir = Join-Path $repoDir ".local"
 if ($IsolatedTest) {
     if ($Action -ne 'start') { throw 'IsolatedTest supports start only; stop test processes after checking their identity.' }
@@ -178,6 +190,7 @@ $env:MYSQL_USERNAME = $MysqlUsername
 $env:MYSQL_PASSWORD = $MysqlPassword
 if ($EnableLegacyAlerts) { $env:KAFKA_BOOTSTRAP_SERVERS = $KafkaBootstrapServers }
 $env:CONFIG_SERVER_URL = "http://localhost:58888"
+$env:SERVER_ADDRESS = $ServerAddress
 $env:EUREKA_SERVER_URL = "http://localhost:58761/eureka"
 $env:FLYWAY_ENABLED = "false"
 $env:SPRING_FLYWAY_ENABLED = "false"
@@ -401,12 +414,8 @@ function Resolve-ServiceList {
         if ($match) {
             $result.Add($match)
         } else {
-            Write-Warning "Unknown service '$value'. Ignoring it."
+            throw "Unknown service '$value'. No services were stopped."
         }
-    }
-
-    if ($result.Count -eq 0) {
-        return @($allServiceNames | Select-Object -Unique)
     }
 
     return @($result | Select-Object -Unique)
@@ -499,46 +508,25 @@ function Clear-ServicePorts {
     }
     if ($requiredPorts.Count -eq 0) { return }
 
-    Write-Host "Checking required service ports: $(($requiredPorts.Values | Sort-Object -Unique) -join ', ')"
-    # netstat works in standard user sessions where the TCP CIM provider may deny access.
+    Write-Host "Checking selected service ports: $(($requiredPorts.Values | Sort-Object -Unique) -join ', ')"
+    # A normal `start` must be safe when services are already running under an
+    # elevated token. Reuse healthy instances; never try to kill a listener
+    # from startup. Use the explicit elevated `restart` action to replace one.
     $listeners = @(Get-ListeningServicePorts -Ports @($requiredPorts.Values))
-    $owners = @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)
-    foreach ($ownerId in $owners) {
-        if ($ownerId -le 4 -or $ownerId -eq $PID) {
-            throw "Required port belongs to protected PID $ownerId. Cannot free it automatically."
-        }
-    }
-    # Stop tracked launcher shells as well, otherwise their PID files can cause
-    # Start-LocalProcess to skip relaunching a service whose Java child was killed.
     foreach ($name in $requiredPorts.Keys) {
-        Stop-LocalService -Name $name
-    }
-    foreach ($ownerId in $owners) {
-        $process = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
-        if ($process) {
-            $ports = ($listeners | Where-Object OwningProcess -eq $ownerId |
-                Select-Object -ExpandProperty LocalPort -Unique) -join ', '
-            Write-Host "Stopping $($process.ProcessName) (PID $ownerId) on port(s) $ports."
-            try {
-                Stop-Process -Id $ownerId -Force -ErrorAction Stop
-            } catch {
-                if (Get-Process -Id $ownerId -ErrorAction SilentlyContinue) {
-                    throw "Cannot stop PID $ownerId on port(s) ${ports}: $($_.Exception.Message)"
-                }
+        $port = $requiredPorts[$name]
+        if (-not ($listeners | Where-Object LocalPort -eq $port)) { continue }
+        try {
+            $health = Invoke-RestMethod "http://127.0.0.1:${port}/actuator/health" -TimeoutSec 5
+            if ($health.status -eq 'UP') {
+                $ownerId = ($listeners | Where-Object LocalPort -eq $port | Select-Object -First 1).OwningProcess
+                Write-Host "Already healthy: $name on port $port (PID $ownerId)."
+                continue
             }
-        }
+        } catch { }
+        throw "Port $port for $name is already occupied by an unhealthy or unverified process. It was left untouched; use a targeted elevated restart to replace it."
     }
-    $deadline = (Get-Date).AddSeconds(15)
-    do {
-        $remaining = @(Get-ListeningServicePorts -Ports @($requiredPorts.Values))
-        if ($remaining.Count -eq 0) {
-            Write-Host "All required service ports are available."
-            return
-        }
-        Start-Sleep -Milliseconds 250
-    } while ((Get-Date) -lt $deadline)
-    $details = ($remaining | ForEach-Object { "$($_.LocalPort) (PID $($_.OwningProcess))" }) -join ', '
-    throw "Required ports are still occupied: $details. No application services were started."
+    Write-Host "Selected service ports are available or already healthy."
 }
 
 function Start-LocalProcess {
@@ -556,9 +544,15 @@ function Start-LocalProcess {
     $pidFile = Join-Path $pidDir "$Name.pid"
     if (Test-Path $pidFile) {
         $pidValue = (Get-Content -Path $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
+        if ($servicePorts.ContainsKey($Name) -and (Test-LocalPort -HostName '127.0.0.1' -Port $servicePorts[$Name])) {
+            Write-Host ("Already running: {0} on port {1}." -f $Name, $servicePorts[$Name])
+            return
+        }
         if ($pidValue -and $pidValue -match '^\d+$' -and (Get-Process -Id ([int]$pidValue) -ErrorAction SilentlyContinue)) {
             Write-Host ("Already running: {0} (PID {1})" -f $Name, $pidValue)
-            return
+            Remove-Item -Path $pidFile -Force -ErrorAction SilentlyContinue
+        } elseif (Test-Path $pidFile) {
+            Remove-Item -Path $pidFile -Force -ErrorAction SilentlyContinue
         }
     }
 
@@ -615,7 +609,7 @@ function Start-Services {
                 # Gateway routes use Eureka discovery; application services
                 # must register unless this is an isolated no-Eureka run.
                 $clientEnabled = if ($IsolatedTest) { 'false' } else { 'true' }
-                $bindAddress = if ($serviceName -eq 'Ecom-api-gateway' -and -not $IsolatedTest) { '0.0.0.0' } else { '127.0.0.1' }
+                $bindAddress = if (-not $IsolatedTest) { $ServerAddress } else { '127.0.0.1' }
                 $command = "`$env:SERVER_PORT='$($servicePorts[$serviceName])'; `$env:SERVER_ADDRESS='$bindAddress'; `$env:EUREKA_INSTANCE_HOSTNAME='127.0.0.1'; `$env:EUREKA_INSTANCE_IP_ADDRESS='127.0.0.1'; `$env:EUREKA_INSTANCE_PREFER_IP_ADDRESS='true'; `$env:EUREKA_CLIENT_ENABLED='$clientEnabled'; $command"
                 Start-LocalProcess -Name $serviceName -Directory $serviceDir -Command $command
                 Wait-ServiceHealth -Name $serviceName
@@ -631,7 +625,34 @@ function Start-Services {
         $frontendCandidates = @((Join-Path $repoDir 'Ecom-Frontend-2'), (Join-Path $repoDir 'Ecom-frontend'))
         $frontendDir = $frontendCandidates | Where-Object { Test-Path (Join-Path $_ 'package.json') } | Select-Object -First 1
         if (-not $frontendDir) { $frontendDir = $frontendCandidates[0] }
-        Start-LocalProcess -Name "Ecom-frontend" -Directory $frontendDir -Command "if (-not (Test-Path 'node_modules')) { npm.cmd install }; node node_modules/vite/bin/vite.js --host 0.0.0.0 --port 55173 --strictPort"
+        $viteEntry = Join-Path $frontendDir 'node_modules\vite\bin\vite.js'
+        if (-not (Test-Path -LiteralPath $viteEntry)) {
+            Write-Host 'Frontend dependencies are incomplete; installing packages from package-lock.json...'
+            Push-Location $frontendDir
+            try {
+                & npm.cmd install --no-audit --no-fund
+                if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' }
+            } finally { Pop-Location }
+        }
+        if (-not (Test-Path -LiteralPath $viteEntry)) { throw "Vite is still missing after npm install: $viteEntry" }
+        Start-LocalProcess -Name "Ecom-frontend" -Directory $frontendDir -Command "node node_modules/vite/bin/vite.js --host 0.0.0.0 --port 55173 --strictPort"
+        $frontendDeadline = (Get-Date).AddSeconds(45)
+        $frontendReady = $false
+        do {
+            if (Test-LocalPort -HostName '127.0.0.1' -Port 55173) {
+                try {
+                    $frontendResponse = Invoke-WebRequest -Uri 'http://127.0.0.1:55173/' -TimeoutSec 3 -UseBasicParsing
+                    if ($frontendResponse.StatusCode -eq 200) { $frontendReady = $true; break }
+                } catch { }
+            }
+            Start-Sleep -Seconds 1
+        } while ((Get-Date) -lt $frontendDeadline)
+        if (-not $frontendReady) {
+            $frontendLog = Join-Path $logDir 'Ecom-frontend.log'
+            $details = if (Test-Path -LiteralPath $frontendLog) { (Get-Content -LiteralPath $frontendLog -Tail 20) -join [Environment]::NewLine } else { 'No frontend log was created.' }
+            throw "Frontend did not become healthy at http://127.0.0.1:55173/. $details"
+        }
+        Write-Host 'Healthy: Ecom-frontend'
     }
 }
 
@@ -656,7 +677,18 @@ function Assert-SyncSchemas {
     $oldPassword = $env:MYSQL_PWD
     try {
         $env:MYSQL_PWD = $MysqlPassword
-        # Run all read-only checks in one mysql session to use one DB connection.
+        $selectedSchemas = @($Selected | Where-Object { $schemas.ContainsKey($_) } | ForEach-Object { $schemas[$_] } | Select-Object -Unique)
+        if ($selectedSchemas.Count -gt 0) {
+            $schemaNamesSql = ($selectedSchemas | ForEach-Object { "'$_'" }) -join ','
+            $schemaQuery = "SELECT schema_name FROM schemata WHERE schema_name IN ($schemaNamesSql);"
+            $existingSchemas = @($schemaQuery | & $mysql --host=$MysqlHost --port=$MysqlPort --user=$MysqlUsername --database=information_schema --batch --skip-column-names)
+            if ($LASTEXITCODE -ne 0) { throw 'MySQL rejected the read-only database schema check; no service started.' }
+            $missingSchemas = @($selectedSchemas | Where-Object { $existingSchemas -notcontains $_ })
+            if ($missingSchemas.Count -gt 0) {
+                throw "Required local MySQL schema(s) are missing: $($missingSchemas -join ', '). Create the service schema and apply its reviewed migrations before starting."
+            }
+        }
+        # Run the table and column checks in one mysql session to reuse one DB connection.
         $queries = [System.Collections.Generic.List[string]]::new()
         $expected = @{}
         foreach ($name in $Selected) {

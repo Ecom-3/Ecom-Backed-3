@@ -31,7 +31,7 @@ class CouponStoreManagerIntegrationTest {
     String otherStore = saveStore("store-" + UUID.randomUUID());
     var manager = manager(ownStore);
     String ownId = create("SM45-OWN", ownStore, manager);
-    String otherId = create("SM45-OTHER", otherStore, globalAdmin());
+    String otherId = create("SM45-OTHER", otherStore, superAdmin());
     String globalId = create("SM45-GLOBAL", null, globalAdmin());
 
     mvc.perform(post("/api/v1/coupons").contentType(MediaType.APPLICATION_JSON)
@@ -88,4 +88,5 @@ class CouponStoreManagerIntegrationTest {
     return jwt().authorities(() -> "ROLE_STORE_MANAGER", () -> "SCOPE_STORE:" + store);
   }
   private org.springframework.test.web.servlet.request.RequestPostProcessor globalAdmin() { return jwt().authorities(() -> "ROLE_GLOBAL_ADMIN"); }
+  private org.springframework.test.web.servlet.request.RequestPostProcessor superAdmin() { return jwt().authorities(() -> "ROLE_SUPER_ADMIN"); }
 }

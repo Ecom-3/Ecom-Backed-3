@@ -1,8 +1,13 @@
+.env
+.env.*
+!.env.*.example
+!deployment/.env.example
 # Local environment (keep examples in Git)
 # Logs and temporary files
 *.log
 \.scannerwork/
 \.local/
+/deployment/releases/
 target/
 \.factorypath
 *.tmp

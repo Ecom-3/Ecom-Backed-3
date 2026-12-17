@@ -37,7 +37,7 @@ public class UserController {
   }
 
   @PutMapping("/{id}")
-  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPER_ADMIN','LOCATION_ADMIN')")
   public UserSummary update(@PathVariable Long id, @Valid @RequestBody UserUpdateRequest request,
       Authentication authentication) {
     UserAccount user = authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_LOCATION_ADMIN"))

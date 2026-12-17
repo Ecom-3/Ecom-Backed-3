@@ -68,7 +68,7 @@ class StoreLifecycleLocationAdminIntegrationTest {
   }
 
   private void createStore(String id, String location) throws Exception {
-    mvc.perform(post("/api/v1/stores").with(globalAdmin()).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(post("/api/v1/stores").with(superAdmin()).contentType(MediaType.APPLICATION_JSON)
         .content(store(id, location, "Active"))).andExpect(status().isCreated());
   }
 
@@ -90,5 +90,9 @@ class StoreLifecycleLocationAdminIntegrationTest {
 
   private org.springframework.test.web.servlet.request.RequestPostProcessor globalAdmin() {
     return jwt().authorities(() -> "ROLE_GLOBAL_ADMIN");
+  }
+
+  private org.springframework.test.web.servlet.request.RequestPostProcessor superAdmin() {
+    return jwt().authorities(() -> "ROLE_SUPER_ADMIN");
   }
 }

@@ -1,5 +1,10 @@
 server:
   port: 53314
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  mode: ${RAZORPAY_MODE:test}
 app:
   jwt:
     secret: "${JWT_SECRET:change-this-secret-to-a-long-random-string}"

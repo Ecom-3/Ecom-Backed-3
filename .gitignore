@@ -1,8 +1,6 @@
-.env
-.env.*
-!.env.*.example
-!deployment/.env.example
-# Local environment (keep examples in Git)
+# Local-only environment backups; normal .env files and sanitized examples are allowed.
+.env.local-backup
+*.local
 # Logs and temporary files
 *.log
 \.scannerwork/

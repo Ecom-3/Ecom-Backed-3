@@ -561,6 +561,30 @@ provision_notification_schema() {
         < "$sql_file"
 }
 
+provision_fulfillment_schema() {
+    local database_exists tables_ready sql_file
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='fulfillment-service'")" || return 1
+    if [[ "$database_exists" != 1 ]]; then
+        printf 'Creating the missing fulfillment-service database.\n'
+        mysql_query "CREATE DATABASE \`fulfillment-service\` CHARACTER SET utf8mb4" || return 1
+    else
+        tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='fulfillment-service' AND table_name IN ('fulfillment_order_snapshots','fulfillments','shipments','tracking_events','carrier_retry_attempts')")" || return 1
+        if [[ "$tables_ready" == 5 ]]; then
+            printf 'Fulfillment schema already provisioned.\n'
+            return 0
+        fi
+    fi
+    sql_file="$SCRIPT_DIR/deployment/sql/fulfillment_service_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed fulfillment schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Applying the idempotent fulfillment schema (no demo orders or shipments).\n'
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        < "$sql_file"
+}
+
 provision_http_sync_schema() {
     local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
@@ -682,6 +706,9 @@ if ((needs_sync)); then
         fi
         if contains_service notification-service; then
             provision_notification_schema
+        fi
+        if contains_service fulfillment-service; then
+            provision_fulfillment_schema
         fi
         for service in "${SELECTED_SERVICES[@]}"; do
             case "$service" in

@@ -528,6 +528,39 @@ provision_inventory_schema() {
         < "$sql_file"
 }
 
+provision_notification_schema() {
+    local database_exists domain_tables columns_ready templates_ready legacy_schema_exists sql_file
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='notification-service'")" || return 1
+    if [[ "$database_exists" != 1 ]]; then
+        legacy_schema_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='notification_service'")" || return 1
+        if [[ "$legacy_schema_exists" == 1 ]]; then
+            printf 'Found legacy notification_service database; migrate it deliberately to the configured notification-service database name before startup.\n' >&2
+            return 1
+        fi
+        printf 'Creating the missing notification-service database.\n'
+        mysql_query "CREATE DATABASE \`notification-service\` CHARACTER SET utf8mb4" || return 1
+    else
+        domain_tables="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='notification-service' AND table_name IN ('notifications','notification_templates')")" || return 1
+        if [[ "$domain_tables" == 2 ]]; then
+            columns_ready="$(mysql_query "SELECT (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='notification-service' AND table_name='notifications' AND column_name IN ('id','customer_id','order_id','notification_type','channel','recipient','subject','message','status','source_event_id','failure_reason','sent_at','scheduled_at','read_at','cleared_at','created_at','updated_at')) + (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='notification-service' AND table_name='notification_templates' AND column_name IN ('id','name','notification_type','channel','subject_template','message_template','status','created_at','updated_at'))")" || return 1
+            templates_ready="$(mysql_query "SELECT COUNT(DISTINCT notification_type) FROM \`notification-service\`.notification_templates WHERE channel='EMAIL' AND status='ACTIVE' AND notification_type IN ('PAYMENT_SUCCESS','PAYMENT_FAILED','ORDER_CONFIRMED')")" || return 1
+            if [[ "$columns_ready" == 26 && "$templates_ready" == 3 ]]; then
+                printf 'Notification schema already provisioned.\n'
+                return 0
+            fi
+        fi
+    fi
+    sql_file="$SCRIPT_DIR/deployment/sql/notification_service_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed notification schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Applying the idempotent notification schema and Ahaara email defaults (no sample notifications).\n'
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        < "$sql_file"
+}
+
 provision_http_sync_schema() {
     local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
@@ -646,6 +679,9 @@ if ((needs_sync)); then
         fi
         if contains_service inventory-service; then
             provision_inventory_schema
+        fi
+        if contains_service notification-service; then
+            provision_notification_schema
         fi
         for service in "${SELECTED_SERVICES[@]}"; do
             case "$service" in

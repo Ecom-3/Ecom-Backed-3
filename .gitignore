@@ -1,6 +1,4 @@
-# Local-only environment backups; normal .env files and sanitized examples are allowed.
-.env.local-backup
-*.local
+# Environment files are intentionally visible to Git; keep generated outputs ignored below.
 # Logs and temporary files
 *.log
 \.scannerwork/

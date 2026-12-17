@@ -610,6 +610,25 @@ provision_payment_schema() {
         < "$sql_file"
 }
 
+provision_order_schema() {
+    local database_exists tables_ready sql_file
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='order-service'")" || return 1
+    tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='order-service' AND table_name IN ('orders','order_items','order_addresses','order_creation_requests','checkout_groups','checkout_children','checkout_audit','order_reviews','sync_receiver_lock','sync_inbox','sync_outbox')")" || return 1
+    if [[ "$database_exists" == 1 && "$tables_ready" == 11 ]]; then
+        printf 'Order schema already provisioned.\n'
+        return 0
+    fi
+    sql_file="$SCRIPT_DIR/deployment/sql/order_service_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed order schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Applying the idempotent order schema (no demo orders, reviews, or shipments).\n'
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        < "$sql_file"
+}
+
 provision_http_sync_schema() {
     local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
@@ -737,6 +756,9 @@ if ((needs_sync)); then
         fi
         if contains_service payment-service; then
             provision_payment_schema
+        fi
+        if contains_service order-service; then
+            provision_order_schema
         fi
         for service in "${SELECTED_SERVICES[@]}"; do
             case "$service" in

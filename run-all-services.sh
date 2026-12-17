@@ -501,6 +501,33 @@ provision_cart_operations_schema() {
         < "$sql_file"
 }
 
+provision_inventory_schema() {
+    local database_exists tables_ready lock_seed sql_file
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='inventory-service'")" || return 1
+    if [[ "$database_exists" != 1 ]]; then
+        printf 'Creating the missing inventory-service database.\n'
+        mysql_query "CREATE DATABASE \`inventory-service\` CHARACTER SET utf8mb4" || return 1
+    else
+        tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='inventory-service' AND table_name IN ('inventories','stock_movements','checkout_reservation_lock','checkout_reservations','checkout_reservation_lines','checkout_reservation_audit')")" || return 1
+        if [[ "$tables_ready" == 6 ]]; then
+            lock_seed="$(mysql_query "SELECT COUNT(*) FROM \`inventory-service\`.checkout_reservation_lock WHERE id=1")" || return 1
+            if [[ "$lock_seed" == 1 ]]; then
+                printf 'Inventory schema already provisioned.\n'
+                return 0
+            fi
+        fi
+    fi
+    sql_file="$SCRIPT_DIR/deployment/sql/inventory_service_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed inventory schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Applying the idempotent inventory schema (no stock rows).\n'
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        < "$sql_file"
+}
+
 provision_http_sync_schema() {
     local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
@@ -616,6 +643,9 @@ if ((needs_sync)); then
     elif [[ -n "${MYSQL_PASSWORD:-}" ]]; then
         if contains_service cart-service; then
             provision_cart_operations_schema
+        fi
+        if contains_service inventory-service; then
+            provision_inventory_schema
         fi
         for service in "${SELECTED_SERVICES[@]}"; do
             case "$service" in

@@ -629,6 +629,28 @@ provision_order_schema() {
         < "$sql_file"
 }
 
+provision_org_access_schema() {
+    local database_exists sql_file
+    [[ -z "${MYSQL_DB:-}" ]] || {
+        printf 'Unset MYSQL_DB; Org-access is configured to use users_roles.\n' >&2
+        return 1
+    }
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='users_roles'")" || return 1
+    sql_file="$SCRIPT_DIR/deployment/sql/org_access_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed Org-access schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    if [[ "$database_exists" == 1 ]]; then
+        printf 'Ensuring Org-access schema and RBAC reference data are present (no demo accounts).\n'
+    else
+        printf 'Creating users_roles and applying its schema and RBAC reference data (no demo accounts).\n'
+    fi
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        < "$sql_file"
+}
+
 provision_http_sync_schema() {
     local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
@@ -760,6 +782,9 @@ if ((needs_sync)); then
         if contains_service order-service; then
             provision_order_schema
         fi
+        if contains_service Ecom-Org-access; then
+            provision_org_access_schema
+        fi
         for service in "${SELECTED_SERVICES[@]}"; do
             case "$service" in
                 inventory-service) provision_http_sync_schema inventory-service inventories ;;
@@ -778,6 +803,21 @@ if ((needs_sync)); then
         cd "$SCRIPT_DIR/http-sync"
         mvn -DskipTests install
     )
+fi
+
+# Org-access is not an HTTP-sync service, but its identity schema must still be
+# provisioned when it is selected by itself (for example, a targeted restart).
+if contains_service Ecom-Org-access && ((!needs_sync)) && ((mysql_available)); then
+    if ! find_mysql_client; then
+        printf 'Cannot provision users_roles without the MySQL client.\n' >&2
+        exit 1
+    fi
+    if [[ -z "${MYSQL_PASSWORD:-}" ]]; then
+        read -r -s -p "MySQL password for $MYSQL_USERNAME at $MYSQL_HOST:$MYSQL_PORT: " MYSQL_PASSWORD
+        printf '\n'
+        export MYSQL_PASSWORD
+    fi
+    provision_org_access_schema
 fi
 
 listener_pids() {

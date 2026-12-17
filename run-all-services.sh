@@ -468,7 +468,7 @@ mysql_query() {
 }
 
 provision_cart_operations_schema() {
-    local database_exists sql_file
+    local database_exists tables_ready lock_seed sql_file
     [[ -z "${MYSQL_DB:-}" ]] || {
         printf 'Unset the shared MYSQL_DB override before cart schema provisioning.\n' >&2
         return 1
@@ -480,6 +480,15 @@ provision_cart_operations_schema() {
     if [[ "$database_exists" != 1 ]]; then
         printf 'Creating the missing cart_service database.\n'
         mysql_query "CREATE DATABASE cart_service CHARACTER SET utf8mb4" || return 1
+    else
+        tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='cart_service' AND table_name IN ('carts','cart_items','cart_write_lock','cart_mutation_requests','cart_checkout_claims')")" || return 1
+        if [[ "$tables_ready" == 5 ]]; then
+            lock_seed="$(mysql_query "SELECT COUNT(*) FROM cart_service.cart_write_lock WHERE id=1")" || return 1
+            if [[ "$lock_seed" == 1 ]]; then
+                printf 'Cart schema already provisioned.\n'
+                return 0
+            fi
+        fi
     fi
     sql_file="$SCRIPT_DIR/deployment/sql/cart_service_schema.sql"
     [[ -f "$sql_file" ]] || {
@@ -490,6 +499,44 @@ provision_cart_operations_schema() {
     MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
         --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
         < "$sql_file"
+}
+
+provision_http_sync_schema() {
+    local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
+    [[ "$database_exists" == 1 ]] || {
+        if [[ "$schema" == notification-service ]]; then
+            legacy_schema_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='notification_service'")" || return 1
+            if [[ "$legacy_schema_exists" == 1 ]]; then
+                printf 'Found legacy notification_service database; current notification-service configuration expects a hyphenated database. Rename/migrate it deliberately before startup.\n' >&2
+                return 1
+            fi
+        fi
+        printf 'Required database %s is missing; provision its service schema before starting.\n' "$schema" >&2
+        return 1
+    }
+    base_table_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$schema' AND table_name='$base_table'")" || return 1
+    [[ "$base_table_exists" == 1 ]] || {
+        printf 'Required base table %s.%s is missing; refusing to provision only HTTP-sync tables.\n' "$schema" "$base_table" >&2
+        return 1
+    }
+    tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$schema' AND table_name IN ('sync_receiver_lock','sync_inbox','sync_outbox')")" || return 1
+    if [[ "$tables_ready" == 3 ]]; then
+        lock_seed="$(mysql_query "SELECT COUNT(*) FROM \`$schema\`.sync_receiver_lock WHERE id=1")" || return 1
+        if [[ "$lock_seed" == 1 ]]; then
+            printf 'Durable HTTP-sync schema already provisioned in %s.\n' "$schema"
+            return 0
+        fi
+    fi
+    sql_file="$SCRIPT_DIR/deployment/sql/durable_http_sync_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed HTTP-sync schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Checking durable HTTP-sync tables in %s.\n' "$schema"
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        --database="$schema" < "$sql_file"
 }
 
 check_table() {
@@ -518,6 +565,7 @@ assert_sync_schemas() {
     for service in "${SELECTED_SERVICES[@]}"; do
         case "$service" in
             cart-service) schema=cart_service; lock_table=cart_write_lock ;;
+            inventory-service) schema=inventory-service; lock_table=sync_receiver_lock ;;
             order-service) schema=order-service; lock_table=sync_receiver_lock ;;
             payment-service) schema=payment_service; lock_table=sync_receiver_lock ;;
             fulfillment-service) schema=fulfillment-service; lock_table=sync_receiver_lock ;;
@@ -554,6 +602,10 @@ assert_sync_schemas() {
 }
 
 if ((needs_sync)); then
+    [[ -z "${MYSQL_DB:-}" ]] || {
+        printf 'Unset the shared MYSQL_DB override: each service needs its own reviewed schema.\n' >&2
+        exit 1
+    }
     for key in ORDER_SYNC_KEY PAYMENT_SYNC_KEY FULFILLMENT_SYNC_KEY INVENTORY_SYNC_KEY; do
         require_sync_key "$key"
     done
@@ -565,6 +617,15 @@ if ((needs_sync)); then
         if contains_service cart-service; then
             provision_cart_operations_schema
         fi
+        for service in "${SELECTED_SERVICES[@]}"; do
+            case "$service" in
+                inventory-service) provision_http_sync_schema inventory-service inventories ;;
+                order-service) provision_http_sync_schema order-service orders ;;
+                payment-service) provision_http_sync_schema payment_service payments ;;
+                fulfillment-service) provision_http_sync_schema fulfillment-service fulfillments ;;
+                notification-service) provision_http_sync_schema notification-service notifications ;;
+            esac
+        done
         assert_sync_schemas
     else
         printf 'MySQL password is required for synchronization schema checks.\n' >&2

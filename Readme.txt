@@ -92,3 +92,55 @@ credentials are not production credentials; do not deploy seeded demo users.
 
 sudo chown -R "$(id -un):$(id -gn)" http-sync/target
 sh ./run-all-services.sh
+
+Contabo HTTPS domain, CORS, and gateway
+---------------------------------------
+For the Contabo deployment, the backend repository is at
+/root/ECOM/Backend/Ecom-Backed-3 and the private backend environment file is
+/root/ECOM/Backend/Ecom-Backed-3/.env. Never commit or publish this file.
+
+Configure the browser origins in the backend .env. On the server:
+
+    cd /root/ECOM/Backend/Ecom-Backed-3
+    nano .env
+
+Set or replace FRONTEND_ALLOWED_ORIGINS with the exact HTTPS site origins. Keep
+the value comma-separated, with no spaces, URL paths, or trailing slashes:
+
+    FRONTEND_ALLOWED_ORIGINS=https://ahaara.co,https://www.ahaara.co
+
+If temporarily using the public Vite development frontend, also include its
+origin, for example http://91.90.82.210:55174. Remove that HTTP origin when
+development access is no longer needed. api.ahaara.co is an API destination,
+not a frontend origin, so it normally does not belong in this setting. Caddy
+must proxy /org-access, /customer-profile, and the other API prefixes to
+http://127.0.0.1:58082.
+
+Save .env, then restart the gateway to reload the setting. Unset the variable
+first so the launcher reads the saved value from .env:
+
+    unset FRONTEND_ALLOWED_ORIGINS
+    ./run-all-services.sh restart Ecom-api-gateway
+
+Verify the production origin from the server:
+
+    curl -i -H 'Origin: https://ahaara.co' http://127.0.0.1:58082/org-access/api/auth/customer/options
+
+Expect HTTP 200 and the response header
+Access-Control-Allow-Origin: https://ahaara.co. Check www separately if the
+site is also used at https://www.ahaara.co.
+
+If the browser still gets an empty 403, check the request Origin against
+FRONTEND_ALLOWED_ORIGINS and inspect the response headers. A 401 with a JSON
+message means the request reached authentication and the credentials/account
+must be checked; CORS is not the cause.
+
+Database dump restore warning
+-----------------------------
+Full MySQL dumps can contain DROP TABLE statements and replace data across
+multiple databases, including accounts, carts, orders, payments, and
+notifications. Back up every target database before restoring, stop backend
+services for the restore, and confirm the source data and MySQL version are
+appropriate for the server. Do not use mysql --force: a failed restore can
+leave a partial import. Start services only after the import exits successfully
+and verify each service's startup logs.

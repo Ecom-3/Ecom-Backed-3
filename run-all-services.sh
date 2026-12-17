@@ -651,6 +651,27 @@ provision_org_access_schema() {
         < "$sql_file"
 }
 
+provision_customer_profile_schema() {
+    local database_exists tables_ready sql_file
+    database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='customer_profiles'")" || return 1
+    if [[ "$database_exists" == 1 ]]; then
+        tables_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='customer_profiles' AND table_name IN ('customer_profiles','customer_addresses')")" || return 1
+        if [[ "$tables_ready" == 2 ]]; then
+            printf 'Customer-profile schema already provisioned.\n'
+            return 0
+        fi
+    fi
+    sql_file="$SCRIPT_DIR/deployment/sql/customer_profile_service_schema.sql"
+    [[ -f "$sql_file" ]] || {
+        printf 'Reviewed customer-profile schema SQL is missing: %s\n' "$sql_file" >&2
+        return 1
+    }
+    printf 'Applying the idempotent customer-profile schema (no sample customers or addresses).\n'
+    MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CLIENT" \
+        --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USERNAME" \
+        < "$sql_file"
+}
+
 provision_http_sync_schema() {
     local schema="$1" base_table="$2" database_exists base_table_exists tables_ready lock_seed legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$schema'")" || return 1
@@ -785,6 +806,9 @@ if ((needs_sync)); then
         if contains_service Ecom-Org-access; then
             provision_org_access_schema
         fi
+        if contains_service customer-profile-service; then
+            provision_customer_profile_schema
+        fi
         for service in "${SELECTED_SERVICES[@]}"; do
             case "$service" in
                 inventory-service) provision_http_sync_schema inventory-service inventories ;;
@@ -818,6 +842,19 @@ if contains_service Ecom-Org-access && ((!needs_sync)) && ((mysql_available)); t
         export MYSQL_PASSWORD
     fi
     provision_org_access_schema
+fi
+
+if contains_service customer-profile-service && ((!needs_sync)) && ((mysql_available)); then
+    if ! find_mysql_client; then
+        printf 'Cannot provision customer_profiles without the MySQL client.\n' >&2
+        exit 1
+    fi
+    if [[ -z "${MYSQL_PASSWORD:-}" ]]; then
+        read -r -s -p "MySQL password for $MYSQL_USERNAME at $MYSQL_HOST:$MYSQL_PORT: " MYSQL_PASSWORD
+        printf '\n'
+        export MYSQL_PASSWORD
+    fi
+    provision_customer_profile_schema
 fi
 
 listener_pids() {

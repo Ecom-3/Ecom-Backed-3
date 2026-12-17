@@ -92,10 +92,8 @@ Copy-Item -LiteralPath $defaultProductImage -Destination (Join-Path $releaseDir 
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-Release.ps1') -Destination $releaseDir
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Stop-Release.ps1') -Destination $releaseDir
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'nginx.conf.example') -Destination $releaseDir
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '.env.example') -Destination $releaseDir
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $releaseDir
-
 # Runtime Flyway is disabled, so ship every reviewed service migration beside
 # the binaries instead of requiring the deployment host to have the source repo.
 $databaseDir = Join-Path $releaseDir 'database'

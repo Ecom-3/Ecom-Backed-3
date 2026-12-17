@@ -2,6 +2,10 @@ server:
   port: ${SERVER_PORT:58089}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 9MB
   application:
     name: catalog-service
 
@@ -33,6 +37,8 @@ spring:
 app:
   jwt:
     secret: "${JWT_SECRET}"
+  banners:
+    storage-dir: ${BANNER_STORAGE_DIR:.local/banner-uploads}
 
 eureka:
   client:

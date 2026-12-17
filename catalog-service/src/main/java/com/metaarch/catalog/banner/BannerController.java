@@ -14,11 +14,17 @@ public class BannerController {
   public BannerController(BannerService service, com.metaarch.catalog.config.CatalogAccess access) { this.service = service; this.access = access; }
 
   @GetMapping
-  List<BannerResponse> list(@RequestParam(name = "all", defaultValue = "false") boolean all, org.springframework.security.core.Authentication auth) {
+  ResponseEntity<List<BannerResponse>> list(@RequestParam(name = "all", defaultValue = "false") boolean all, org.springframework.security.core.Authentication auth) {
     List<BannerResponse> rows = service.list(!all);
-    if (auth == null || !auth.isAuthenticated() || (access.global(auth) && !access.globalAdmin(auth))
-        || (!access.globalAdmin(auth) && !access.storeManager(auth) && !access.locationAdmin(auth))) return rows;
-    return rows.stream().filter(row -> access.canManageBanner(auth, row.id())).toList();
+    if (auth != null && auth.isAuthenticated() && !(access.global(auth) && !access.globalAdmin(auth))
+        && (access.globalAdmin(auth) || access.storeManager(auth) || access.locationAdmin(auth))) {
+      rows = rows.stream().filter(row -> access.canManageBanner(auth, row.id())).toList();
+    }
+    ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+    boolean publicRequest = auth == null || auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken || !auth.isAuthenticated();
+    if (!all && publicRequest) response.header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-while-revalidate=300");
+    else response.header(HttpHeaders.CACHE_CONTROL, "private, no-store");
+    return response.body(rows);
   }
 
   @GetMapping("/{id}")

@@ -13,7 +13,7 @@ public class Banner extends AuditedEntity {
   @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
   @Column(nullable = false, length = 180) private String title;
   @Column(length = 1000) private String description;
-  // Stores either an HTTP(S) URL or an inline data: URI, so it must accept large values.
+  // Legacy rows may still contain data URIs until the explicit backup-first migration is run.
   @Column(name = "image_url", nullable = false, columnDefinition = "MEDIUMTEXT") private String imageUrl;
   @Column(name = "mobile_image_url", columnDefinition = "MEDIUMTEXT") private String mobileImageUrl;
   @Column(name = "target_url", length = 2048) private String targetUrl;

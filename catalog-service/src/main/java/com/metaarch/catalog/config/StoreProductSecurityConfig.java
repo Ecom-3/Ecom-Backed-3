@@ -27,6 +27,8 @@ public class StoreProductSecurityConfig {
     return http.csrf(csrf -> csrf.disable())
         .authorizeHttpRequests(auth -> auth
             .requestMatchers("/actuator/health").permitAll()
+            .requestMatchers(org.springframework.http.HttpMethod.GET, "/uploads/banners/**").permitAll()
+            .requestMatchers(org.springframework.http.HttpMethod.HEAD, "/uploads/banners/**").permitAll()
             .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/coupons/validate").permitAll()
             .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/public/store-products").permitAll()
             .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/store-products/**").authenticated()

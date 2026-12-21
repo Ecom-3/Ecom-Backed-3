@@ -75,7 +75,7 @@ class OrderServiceTest {
       List.of(new CreateOrderItemRequest(UUID.randomUUID(), null, "Global spice", 1, new BigDecimal("219.00"))),
       List.of(new CreateOrderAddressRequest(AddressType.SHIPPING, "Line 1", null, "Hyderabad", "Telangana", "India", "500001", null, null)),
       null, null, PaymentStatus.PENDING, null, null, null, null, null, null, null, null, null, null,
-      "global", "global", null, BigDecimal.ZERO, null, null, null, false, null, null, null, null, null);
+      "global", "global", null, BigDecimal.ZERO, null, null, null, false, null, null, null, null, null, null);
 
     OrderResponse response = service.create(request);
 
@@ -284,6 +284,7 @@ class OrderServiceTest {
       null,
       null,
       null,
+      null,
       null);
   }
 
@@ -356,6 +357,7 @@ class OrderServiceTest {
       null,
       null,
       "Pickup from SR Nagar Store",
+      null,
       null,
       null);
   }

@@ -17,5 +17,6 @@ public record OrderEvent(
   BigDecimal totalAmount,
   Instant occurredAt,
   Long deliveryZoneId,
-  String locationId
+  String locationId,
+  String paymentMethod
 ) { }

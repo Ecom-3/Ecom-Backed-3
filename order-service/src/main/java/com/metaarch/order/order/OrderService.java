@@ -70,6 +70,10 @@ public class OrderService {
     if (requiresShippingAddress(request)) ensureShippingAddress(addresses);
     Order order = new Order(request.customerId(), request.cartId(), request.storeId().trim(), nextOrderNumber());
     if (request.paymentStatus() != null && request.paymentStatus() != PaymentStatus.PENDING) throw new IllegalArgumentException("New orders must await payment confirmation");
+    String paymentMethod = request.paymentMethod() == null ? null : request.paymentMethod().trim().toUpperCase(Locale.ROOT);
+    if (paymentMethod != null && !paymentMethod.isBlank() && !Set.of("DEMO_COD", "RAZORPAY").contains(paymentMethod))
+      throw new IllegalArgumentException("Unsupported checkout payment method");
+    order.setCheckoutPaymentMethod(paymentMethod);
     Set<String> identities = new HashSet<>();
     request.items().forEach(item -> {
       CreateOrderItemRequest verified = catalogDeliveryQuoteClient.verifyItem(order.getStoreId(), item, isGlobal(request), isPickup(request));

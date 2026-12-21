@@ -37,5 +37,6 @@ public record CreateOrderRequest(
   @Size(max = 80) String scheduledDeliverySlot,
   @Size(max = 1000) String pickupDetails,
   @Size(max = 64) String couponCode,
-  @Size(max = 150) String promotionLocation
+  @Size(max = 150) String promotionLocation,
+  @Size(max = 30) String paymentMethod
 ) { }

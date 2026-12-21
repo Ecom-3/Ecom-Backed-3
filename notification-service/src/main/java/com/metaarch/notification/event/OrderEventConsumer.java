@@ -36,6 +36,16 @@ public class OrderEventConsumer implements EventHandler {
 
   public void consume(OrderEvent event) {
     if (event.eventType() == OrderEventType.ORDER_CREATED) {
+      if ("DEMO_COD".equalsIgnoreCase(event.paymentMethod())) {
+        String recipient = customerEmails.findEmail(event.customerId());
+        var summary = orderEmails.findSummary(event.orderId());
+        Map<String, Object> values = values(event, summary);
+        UUID confirmationEventId = UUID.nameUUIDFromBytes(("ahaara-order-confirmed:" + event.orderId())
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        notificationService.createHtmlFromEvent(confirmationEventId, NotificationType.ORDER_CONFIRMED,
+            event.customerId(), event.orderId(), recipient, values, confirmationHtml(values, publicSiteUrl));
+        log.info("Created COD customer order confirmation email. eventId={}, orderId={}", event.eventId(), event.orderId());
+      }
       staffEmails.notifyStaff(event);
       return;
     }
@@ -76,8 +86,10 @@ public class OrderEventConsumer implements EventHandler {
     values.put("storeId", storeName(summary == null ? event.storeId() : summary.storeId()));
     values.put("status", event.status());
     values.put("paymentStatus", event.paymentStatus());
-    values.put("paymentLabel", "SUCCESS".equalsIgnoreCase(event.paymentStatus()) ? "Paid online" : "Cash on Delivery");
-    values.put("paymentDetail", "SUCCESS".equalsIgnoreCase(event.paymentStatus()) ? "Payment received" : "Due when your order is delivered");
+    boolean cod = "DEMO_COD".equalsIgnoreCase(event.paymentMethod());
+    boolean paidOnline = "SUCCESS".equalsIgnoreCase(event.paymentStatus());
+    values.put("paymentLabel", cod ? "Cash on Delivery" : paidOnline ? "Paid online" : "Payment pending");
+    values.put("paymentDetail", cod ? "Cash will be collected when your order arrives." : paidOnline ? "Payment received" : "Payment will be confirmed separately.");
     values.put("totalAmount", event.totalAmount() == null ? "0.00" : event.totalAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
     values.put("occurredAt", event.occurredAt());
     values.put("deliveryZoneId", event.deliveryZoneId());

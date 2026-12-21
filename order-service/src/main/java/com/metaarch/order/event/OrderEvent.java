@@ -20,5 +20,6 @@ public record OrderEvent(
   PaymentStatus paymentStatus,
   BigDecimal totalAmount,
   Instant occurredAt,
-  String locationId
+  String locationId,
+  String paymentMethod
 ) { }

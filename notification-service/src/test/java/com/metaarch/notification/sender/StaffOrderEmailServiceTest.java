@@ -51,7 +51,7 @@ class StaffOrderEmailServiceTest {
     OrgAccessRecipientClient recipients = mock(OrgAccessRecipientClient.class);
     JavaMailSender mail = mock(JavaMailSender.class);
     StaffOrderEmailService service = new StaffOrderEmailService(recipients, mail, "from@example.com");
-    OrderEvent event = new OrderEvent(UUID.randomUUID(), OrderEventType.ORDER_CREATED, UUID.randomUUID(), "ORD-1", null, null, "store-1", null, null, BigDecimal.ONE, Instant.now(), 2L, null);
+    OrderEvent event = new OrderEvent(UUID.randomUUID(), OrderEventType.ORDER_CREATED, UUID.randomUUID(), "ORD-1", null, null, "store-1", null, null, BigDecimal.ONE, Instant.now(), 2L, null, null);
 
     service.notifyStaff(event);
     verifyNoInteractions(recipients, mail);
@@ -63,6 +63,6 @@ class StaffOrderEmailServiceTest {
 
   private OrderEvent event() { return event("hyderabad"); }
   private OrderEvent event(String location) {
-    return new OrderEvent(UUID.randomUUID(), OrderEventType.ORDER_CREATED, UUID.randomUUID(), "ORD-1", null, null, "store-1", null, null, new BigDecimal("39.98"), Instant.now(), 2L, location);
+    return new OrderEvent(UUID.randomUUID(), OrderEventType.ORDER_CREATED, UUID.randomUUID(), "ORD-1", null, null, "store-1", null, null, new BigDecimal("39.98"), Instant.now(), 2L, location, null);
   }
 }

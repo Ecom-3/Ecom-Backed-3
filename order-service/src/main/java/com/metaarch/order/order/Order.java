@@ -46,6 +46,7 @@ public class Order extends AuditedEntity {
   @Column(name = "coupon_code", length = 64) private String couponCode;
   @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2) private BigDecimal discountAmount = BigDecimal.ZERO;
   @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(name = "payment_status", nullable = false, length = 30) private PaymentStatus paymentStatus;
+  @Transient private String checkoutPaymentMethod;
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true) private List<OrderItem> items = new ArrayList<>();
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true) private List<OrderAddress> addresses = new ArrayList<>();
 
@@ -125,6 +126,8 @@ public class Order extends AuditedEntity {
   public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
   public PaymentStatus getPaymentStatus() { return paymentStatus; }
   public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }
+  public String getCheckoutPaymentMethod() { return checkoutPaymentMethod; }
+  public void setCheckoutPaymentMethod(String checkoutPaymentMethod) { this.checkoutPaymentMethod = checkoutPaymentMethod; }
   public List<OrderItem> getItems() { return items; }
   public List<OrderAddress> getAddresses() { return addresses; }
   public void addItem(OrderItem item) { item.setOrder(this); items.add(item); }

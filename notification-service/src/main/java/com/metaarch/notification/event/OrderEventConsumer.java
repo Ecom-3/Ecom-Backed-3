@@ -39,6 +39,15 @@ public class OrderEventConsumer implements EventHandler {
       staffEmails.notifyStaff(event);
       return;
     }
+    if (event.eventType() == OrderEventType.ORDER_CANCELLED) {
+      String recipient = customerEmails.findEmail(event.customerId());
+      var summary = orderEmails.findSummary(event.orderId());
+      Map<String, Object> values = values(event, summary);
+      notificationService.createHtmlFromEvent(event.eventId(), NotificationType.ORDER_CANCELLED,
+          event.customerId(), event.orderId(), recipient, values, cancellationHtml(values));
+      log.info("Created customer order cancellation email. eventId={}, orderId={}", event.eventId(), event.orderId());
+      return;
+    }
     if (event.eventType() == OrderEventType.ORDER_STATUS_UPDATED
         && ("CONFIRMED".equalsIgnoreCase(event.status()) || "SUCCESS".equalsIgnoreCase(event.paymentStatus()))) {
       String recipient = customerEmails.findEmail(event.customerId());
@@ -86,6 +95,22 @@ public class OrderEventConsumer implements EventHandler {
     String paymentDetail = html(Objects.toString(values.get("paymentDetail"), "Payment status pending"));
     String orderUrl = publicSiteUrl + "/order-details/" + orderId;
     return "<!doctype html><html><body style=\"margin:0;padding:20px;background:#f2f5f3;font-family:Arial,Helvetica,sans-serif;color:#19332a\"><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"center\"><table role=\"presentation\" width=\"620\" cellspacing=\"0\" cellpadding=\"0\" style=\"width:100%;max-width:620px;background:#fff;border:1px solid #e1e8e4\"><tr><td style=\"padding:22px 28px;background:#087451;color:#fff\"><div style=\"font-size:13px;font-weight:bold;letter-spacing:2px\">AHAARA</div><div style=\"font-size:24px;font-weight:bold;margin-top:10px\">Your order is confirmed</div><div style=\"font-size:14px;margin-top:6px;color:#ddf5e9\">We are preparing your order.</div></td></tr><tr><td style=\"padding:24px 28px\"><p style=\"font-size:15px;line-height:1.6;margin:0 0 20px\">Hi there,<br>Your order has been confirmed. Here are the details for your records.</p><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"font-size:14px;line-height:1.8\"><tr><td>Order number</td><td align=\"right\"><strong>" + orderNumber + "</strong></td></tr><tr><td>Order ID</td><td align=\"right\" style=\"word-break:break-all\">" + orderId + "</td></tr><tr><td>Store</td><td align=\"right\">" + store + "</td></tr></table><h2 style=\"font-size:16px;margin:24px 0 8px\">Items in your order</h2><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\">" + Objects.toString(values.get("itemsHtml"), "") + "</table><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-top:18px;font-size:14px;line-height:1.8\"><tr><td>Payment</td><td align=\"right\"><strong>" + paymentLabel + "</strong></td></tr><tr><td>Payment details</td><td align=\"right\">" + paymentDetail + "</td></tr><tr><td style=\"padding-top:8px;border-top:1px solid #dfe8e3;font-size:16px;font-weight:bold\">Order total</td><td align=\"right\" style=\"padding-top:8px;border-top:1px solid #dfe8e3;font-size:16px;font-weight:bold;color:#087451\">&#8377;" + total + " INR</td></tr></table><p style=\"margin:24px 0;font-size:14px;line-height:1.6\">We will let you know when your order is on its way.</p><a href=\"" + html(orderUrl) + "\" style=\"display:inline-block;padding:12px 20px;background:#087451;color:#fff;text-decoration:none;font-weight:bold\">View order</a><p style=\"margin:24px 0 0;font-size:14px\">Thank you,<br>Ahaara</p></td></tr><tr><td style=\"padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px\">This is an automatic order confirmation from Ahaara.</td></tr></table></td></tr></table></body></html>";
+  }
+
+  private static String cancellationHtml(Map<String, Object> values) {
+    String orderId = html(Objects.toString(values.get("orderId"), ""));
+    String orderNumber = html(Objects.toString(values.get("orderNumber"), ""));
+    String store = html(Objects.toString(values.get("storeId"), "Ahaara"));
+    String total = html(Objects.toString(values.get("totalAmount"), "0.00"));
+    String paymentStatus = Objects.toString(values.get("paymentStatus"), "");
+    String paymentCopy = "REFUNDED".equalsIgnoreCase(paymentStatus)
+        ? "Your refund has been completed and is being returned to the original payment method. Banks usually take 5–6 working days to credit the amount."
+        : "SUCCESS".equalsIgnoreCase(paymentStatus)
+            ? "Your refund is being returned to the original payment method. After the refund is completed, banks usually take 5–6 working days to credit the amount. We’ll email you when the refund is completed."
+            : "FAILED".equalsIgnoreCase(paymentStatus)
+                ? "Our records show no successful online payment was captured for this order, so no refund is due. If your bank shows a debit, contact Ahaara support with your order number."
+                : "No successful online payment is recorded for this order. If you selected cash on delivery, no payment was collected. If you believe you were charged, contact Ahaara support with your order number.";
+    return "<!doctype html><html><body style=\"margin:0;padding:20px;background:#f2f5f3;font-family:Arial,Helvetica,sans-serif;color:#19332a\"><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"center\"><table role=\"presentation\" width=\"620\" cellspacing=\"0\" cellpadding=\"0\" style=\"width:100%;max-width:620px;background:#fff;border:1px solid #e1e8e4\"><tr><td style=\"padding:22px 28px;background:#087451;color:#fff\"><div style=\"font-size:13px;font-weight:bold;letter-spacing:2px\">AHAARA</div><div style=\"font-size:24px;font-weight:bold;margin-top:10px\">Your order has been cancelled</div></td></tr><tr><td style=\"padding:24px 28px\"><p style=\"font-size:15px;line-height:1.6;margin:0 0 20px\">Hi there,<br>Your order cancellation is confirmed. Here are the details.</p><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"font-size:14px;line-height:1.8\"><tr><td>Order number</td><td align=\"right\"><strong>" + orderNumber + "</strong></td></tr><tr><td>Order ID</td><td align=\"right\" style=\"word-break:break-all\">" + orderId + "</td></tr><tr><td>Store</td><td align=\"right\">" + store + "</td></tr><tr><td>Order total</td><td align=\"right\">&#8377;" + total + " INR</td></tr><tr><td>Order status</td><td align=\"right\"><strong>Cancelled</strong></td></tr></table><div style=\"margin-top:20px;padding:16px;background:#eff8f3;border:1px solid #d8ece1;border-radius:8px;font-size:14px;line-height:1.6\">" + paymentCopy + "</div><p style=\"margin:24px 0 0;font-size:14px;line-height:1.6\">If you have questions, contact Ahaara support and include your order number.<br><br>Thank you,<br>Ahaara</p></td></tr><tr><td style=\"padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px\">This is an automatic order update from Ahaara.</td></tr></table></td></tr></table></body></html>";
   }
 
   private static String itemRows(OrderEmailSummaryClient.OrderSummary summary, String publicSiteUrl) {

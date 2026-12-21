@@ -209,6 +209,22 @@ public class OrderService {
     }
     if (event.eventType() == com.metaarch.order.event.PaymentEventType.PAYMENT_REFUND_INITIATED
         || event.eventType() == com.metaarch.order.event.PaymentEventType.PAYMENT_REFUND_COMPLETED) return;
+    if (event.eventType() == com.metaarch.order.event.PaymentEventType.PAYMENT_REFUNDED) {
+      if (event.status() != PaymentStatus.REFUNDED)
+        throw new InvalidOrderStateException("Verified refund status does not match the payment event");
+      boolean orderCancelled = order.getStatus() != OrderStatus.SHIPPED && order.getStatus() != OrderStatus.DELIVERED
+          && order.getStatus() != OrderStatus.CANCELLED;
+      boolean paymentStatusChanged = order.getPaymentStatus() != PaymentStatus.REFUNDED;
+      order.setPaymentStatus(PaymentStatus.REFUNDED);
+      if (orderCancelled) {
+        order.setStatus(OrderStatus.CANCELLED);
+        events.publish(OrderEventType.ORDER_CANCELLED, order);
+      }
+      if (paymentStatusChanged) {
+        events.publish(OrderEventType.ORDER_STATUS_UPDATED, order);
+      }
+      return;
+    }
     PaymentStatus next = switch (event.eventType()) {
       case PAYMENT_SUCCESS -> PaymentStatus.SUCCESS;
       case PAYMENT_FAILED -> PaymentStatus.FAILED;

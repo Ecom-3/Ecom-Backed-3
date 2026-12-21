@@ -26,11 +26,9 @@ public class EmailNotificationSender implements NotificationSender {
       if (!from.isBlank()) helper.setFrom(from);
       helper.setTo(notification.getRecipient());
       helper.setSubject(notification.getSubject());
-      boolean htmlReceipt = notification.getNotificationType() == NotificationType.ORDER_CONFIRMED;
-      if (htmlReceipt) {
-        message.setContent(notification.getMessage(), "text/html; charset=UTF-8");
-        message.setHeader("Content-Type", "text/html; charset=UTF-8");
-      }
+      boolean htmlOrderEmail = notification.getNotificationType() == NotificationType.ORDER_CONFIRMED
+          || notification.getNotificationType() == NotificationType.ORDER_CANCELLED;
+      if (htmlOrderEmail) helper.setText(notification.getMessage(), true);
       else helper.setText(notification.getMessage(), false);
       mailSender.send(message);
     } catch (MessagingException ex) {

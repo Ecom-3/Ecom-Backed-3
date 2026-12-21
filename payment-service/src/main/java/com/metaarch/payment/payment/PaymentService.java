@@ -260,9 +260,19 @@ public class PaymentService {
 
   @Transactional
   public void refundSuccessfulPaymentForCancelledOrder(UUID orderId) {
-    if (payments.findByOrderId(orderId).filter(payment -> payment.getStatus() == PaymentStatus.SUCCESS).isPresent()) {
-      throw new InvalidPaymentStateException("Cancellation requires a verified provider refund; automatic demo refunds are disabled.");
-    }
+    Payment payment = payments.findByOrderId(orderId).orElse(null);
+    if (payment == null || payment.getStatus() == PaymentStatus.REFUNDED) return;
+    if (payment.getStatus() != PaymentStatus.SUCCESS) return;
+
+    Integer pendingRefunds = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM payment_refunds WHERE payment_id=? AND status='PENDING'",
+        Integer.class, payment.getId().toString());
+    if (pendingRefunds != null && pendingRefunds > 0) return;
+
+    if (payment.getRazorpayPaymentId() == null || payment.getRazorpayPaymentId().isBlank())
+      throw new InvalidPaymentStateException("A verified Razorpay payment reference is required to refund this cancelled order.");
+
+    refundRazorpay(payment.getId(), new RazorpayRefundRequest(null, "Customer cancelled order"));
   }
 
   private Payment find(UUID id) {

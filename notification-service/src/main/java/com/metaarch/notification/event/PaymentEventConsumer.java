@@ -36,16 +36,21 @@ public class PaymentEventConsumer implements EventHandler {
       log.info("Skipping payment-success email; the order confirmation email covers this order. orderId={}", event.orderId());
       return;
     }
-    if (event.eventType() != PaymentEventType.PAYMENT_FAILED) {
+    if (event.eventType() != PaymentEventType.PAYMENT_FAILED
+        && event.eventType() != PaymentEventType.PAYMENT_REFUND_COMPLETED) {
       log.info("Ignoring unsupported payment event. eventType={}, eventId={}, paymentId={}", event.eventType(), event.eventId(), event.paymentId());
       return;
     }
     log.info("Creating notification from payment event. eventType={}, eventId={}, paymentId={}", event.eventType(), event.eventId(), event.paymentId());
     String recipient = customerEmails.findEmail(event.customerId());
-    var summary = event.eventType() == PaymentEventType.PAYMENT_FAILED
-        ? orderEmails.findSummary(event.orderId()) : null;
+    var summary = orderEmails.findSummary(event.orderId());
     Map<String, Object> templateValues = values(event, summary);
-    notificationService.createPaymentFailureFromEvent(event.eventId(), event.customerId(), event.orderId(), recipient, templateValues);
+    if (event.eventType() == PaymentEventType.PAYMENT_FAILED) {
+      notificationService.createPaymentFailureFromEvent(event.eventId(), event.customerId(), event.orderId(), recipient, templateValues);
+    } else {
+      notificationService.createFromEvent(event.eventId(), NotificationType.PAYMENT_REFUND_COMPLETED,
+          NotificationChannel.EMAIL, event.customerId(), event.orderId(), recipient, templateValues);
+    }
   }
 
   private Map<String, Object> values(PaymentEvent event, OrderEmailSummaryClient.OrderSummary summary) {
@@ -56,6 +61,7 @@ public class PaymentEventConsumer implements EventHandler {
     values.put("customerId", event.customerId());
     values.put("paymentReference", event.paymentReference());
     values.put("amount", amount(event.amount()));
+    values.put("refundAmount", amount(event.refundAmount()));
     values.put("currency", event.currency());
     values.put("status", event.status());
     values.put("occurredAt", event.occurredAt());

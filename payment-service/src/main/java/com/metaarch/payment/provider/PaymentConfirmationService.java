@@ -98,7 +98,7 @@ public class PaymentConfirmationService {
       if (changed == 1) {
         payment.setRefundedAmount(payment.getRefundedAmount().add(webhook.refundAmount()));
         payment.addTransaction(new PaymentTransaction("REFUND-TXN-" + UUID.randomUUID(), TransactionType.REFUND, webhook.refundAmount(), TransactionStatus.SUCCESS));
-        events.publish(PaymentEventType.PAYMENT_REFUND_COMPLETED, payment);
+        events.publish(PaymentEventType.PAYMENT_REFUND_COMPLETED, payment, webhook.refundAmount());
         if (payment.getRefundedAmount().compareTo(payment.getAmount()) >= 0) {
           payment.setStatus(PaymentStatus.REFUNDED);
           events.publish(PaymentEventType.PAYMENT_REFUNDED, payment);

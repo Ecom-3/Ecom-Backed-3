@@ -15,5 +15,6 @@ public record PaymentEvent(
   BigDecimal amount,
   String currency,
   PaymentStatus status,
-  Instant occurredAt
+  Instant occurredAt,
+  BigDecimal refundAmount
 ) { }

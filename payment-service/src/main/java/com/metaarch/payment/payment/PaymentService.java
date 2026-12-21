@@ -162,7 +162,7 @@ public class PaymentService {
     events.publish(PaymentEventType.PAYMENT_REFUND_INITIATED, payment);
     if (refund.status() == PaymentProvider.Status.SUCCEEDED) {
       payment.setRefundedAmount(payment.getRefundedAmount().add(amount));
-      events.publish(PaymentEventType.PAYMENT_REFUND_COMPLETED, payment);
+      events.publish(PaymentEventType.PAYMENT_REFUND_COMPLETED, payment, amount);
     }
     if (payment.getRefundedAmount().compareTo(payment.getAmount()) == 0 && refund.status() == PaymentProvider.Status.SUCCEEDED) {
       payment.setStatus(PaymentStatus.REFUNDED);

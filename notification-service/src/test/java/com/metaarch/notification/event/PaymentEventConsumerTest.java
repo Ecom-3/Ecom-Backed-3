@@ -22,7 +22,7 @@ class PaymentEventConsumerTest {
     PaymentEventConsumer consumer = new PaymentEventConsumer(notifications, customers, orders, "https://shop.example.com");
     PaymentEvent event = new PaymentEvent(UUID.randomUUID(), PaymentEventType.PAYMENT_SUCCESS,
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "PAY-AH-1008",
-        new BigDecimal("109.00"), "INR", "SUCCESS", Instant.now());
+        new BigDecimal("109.00"), "INR", "SUCCESS", Instant.now(), null);
 
     consumer.consume(event);
 
@@ -45,7 +45,7 @@ class PaymentEventConsumerTest {
             new BigDecimal("52.00"), new BigDecimal("104.00"), "https://cdn.example.com/chaat.jpg"))));
     PaymentEventConsumer consumer = new PaymentEventConsumer(notifications, customers, orders, "https://shop.example.com/");
     PaymentEvent event = new PaymentEvent(eventId, PaymentEventType.PAYMENT_FAILED, paymentId, orderId,
-        customerId, "PAY-AH-1008", new BigDecimal("109.00"), "INR", "FAILED", Instant.now());
+        customerId, "PAY-AH-1008", new BigDecimal("109.00"), "INR", "FAILED", Instant.now(), null);
 
     consumer.consume(event);
 

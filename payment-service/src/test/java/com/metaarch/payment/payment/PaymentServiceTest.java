@@ -59,6 +59,35 @@ class PaymentServiceTest {
   }
 
   @Test
+  void closingUnpaidCheckoutWithZeroAttemptsKeepsPaymentPending() {
+    UUID orderId = UUID.randomUUID();
+    UUID customerId = UUID.randomUUID();
+    String razorpayOrderId = "order_zero_attempts";
+    Payment payment = new Payment(orderId, customerId, "PAY-ZERO-ATTEMPTS", new BigDecimal("109.00"), "INR", PaymentMethod.RAZORPAY);
+    payment.setRazorpayOrderId(razorpayOrderId);
+    when(payments.findByOrderId(orderId)).thenReturn(Optional.of(payment));
+    when(payments.findLockedById(any())).thenReturn(Optional.of(payment));
+    var provider = org.mockito.Mockito.mock(com.metaarch.payment.provider.RazorpayPaymentProvider.class);
+    var providerFactory = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+    when(providerFactory.getIfAvailable()).thenReturn(provider);
+    when(provider.verify(razorpayOrderId)).thenReturn(new com.metaarch.payment.provider.PaymentProvider.Confirmation(
+        razorpayOrderId, orderId, new BigDecimal("109.00"), "INR",
+        com.metaarch.payment.provider.PaymentProvider.Status.PENDING, razorpayOrderId + ":pending", razorpayOrderId));
+    var configured = new PaymentService(payments, transactions, events, providerFactory,
+        new com.metaarch.payment.provider.RazorpayProperties("rzp_test_abc", "secret", "webhook", "test"),
+        org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class));
+    var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test").header("alg", "HS256")
+        .subject("customer").claim("accountType", "customer").claim("customerId", customerId.toString()).build();
+    org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+        new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt, java.util.List.of()));
+
+    assertThat(configured.cancelCheckout(orderId).status()).isEqualTo(PaymentStatus.PENDING);
+    assertThat(payment.getTransactions()).isEmpty();
+    verify(events, never()).publish(any(), any());
+    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+  }
+
+  @Test
   void refundRequiresSuccessfulPayment() {
     UUID paymentId = UUID.randomUUID();
     Payment payment = new Payment(UUID.randomUUID(), UUID.randomUUID(), "PAY-REF", BigDecimal.TEN, "INR", PaymentMethod.DEMO_CARD);

@@ -65,6 +65,7 @@ public class PaymentService {
     if (payment.getRazorpayOrderId() == null) throw new InvalidPaymentStateException("Payment checkout was not initiated.");
     var confirmation = razorpay.verify(payment.getRazorpayOrderId());
     if (confirmation == null || !orderId.equals(confirmation.orderId())
+        || !payment.getRazorpayOrderId().equals(confirmation.providerOrderId())
         || payment.getAmount().compareTo(confirmation.amount()) != 0
         || !payment.getCurrency().equalsIgnoreCase(confirmation.currency()))
       throw new InvalidPaymentStateException("Razorpay payment status could not be verified.");
@@ -75,7 +76,7 @@ public class PaymentService {
       payment.addTransaction(new PaymentTransaction(nextTransactionReference(), TransactionType.CAPTURE,
           payment.getAmount(), TransactionStatus.SUCCESS));
       events.publish(PaymentEventType.PAYMENT_SUCCESS, payment);
-    } else {
+    } else if (confirmation.status() == PaymentProvider.Status.FAILED) {
       payment.setStatus(PaymentStatus.FAILED);
       payment.addTransaction(new PaymentTransaction(nextTransactionReference(), TransactionType.CAPTURE,
           payment.getAmount(), TransactionStatus.FAILED));
@@ -124,6 +125,7 @@ public class PaymentService {
       throw new InvalidPaymentStateException("Razorpay payment signature is invalid.");
     var confirmation = razorpay.verifyCheckout(request.razorpayOrderId(), request.razorpayPaymentId());
     if (confirmation == null || !confirmation.providerPaymentId().equals(request.razorpayPaymentId())
+        || !payment.getRazorpayOrderId().equals(confirmation.providerOrderId())
         || !confirmation.orderId().equals(payment.getOrderId()) || confirmation.amount().compareTo(payment.getAmount()) != 0
         || !payment.getCurrency().equalsIgnoreCase(confirmation.currency())) throw new InvalidPaymentStateException("Razorpay payment amount, currency, or order does not match.");
     payment.setRazorpayPaymentId(request.razorpayPaymentId());

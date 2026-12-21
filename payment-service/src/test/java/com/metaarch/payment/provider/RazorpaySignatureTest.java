@@ -40,6 +40,26 @@ class RazorpaySignatureTest {
     assertThat(provider.verifyCheckoutSignature("order_123", "pay_123", signature)).isTrue();
     assertThat(provider.verifyCheckoutSignature("order_123", "pay_other", signature)).isFalse();
   }
+  @Test void razorpayOrderWithZeroAttemptsRemainsPending() throws Exception {
+    String razorpayOrderId = "order_zero_attempts";
+    UUID internalOrderId = UUID.randomUUID();
+    RazorpayClient client = org.mockito.Mockito.mock(RazorpayClient.class);
+    com.razorpay.OrderClient orders = org.mockito.Mockito.mock(com.razorpay.OrderClient.class);
+    client.orders = orders;
+    org.mockito.Mockito.when(orders.fetch(razorpayOrderId)).thenReturn(new com.razorpay.Order(new org.json.JSONObject()
+        .put("id", razorpayOrderId).put("amount", 10900).put("currency", "INR")
+        .put("notes", new org.json.JSONObject().put("internal_order_id", internalOrderId.toString()))));
+    org.mockito.Mockito.when(orders.fetchPayments(razorpayOrderId)).thenReturn(java.util.List.of());
+    var provider = new RazorpayPaymentProvider(client,
+        new RazorpayProperties("rzp_test_abc", "checkout-secret", "webhook-secret", "test"), new ObjectMapper());
+
+    var confirmation = provider.verify(razorpayOrderId);
+
+    assertThat(confirmation.status()).isEqualTo(PaymentProvider.Status.PENDING);
+    assertThat(confirmation.providerOrderId()).isEqualTo(razorpayOrderId);
+    assertThat(confirmation.orderId()).isEqualTo(internalOrderId);
+    assertThat(confirmation.amount()).isEqualByComparingTo("109.00");
+  }
   @Test void verifiesRawWebhookBytesAndRejectsModifiedPayload() throws Exception {
     String secret = "webhook-secret";
     String body = "{\"id\":\"evt_123\",\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_123\"}}}}";

@@ -46,7 +46,8 @@ public class RazorpayPaymentProvider implements PaymentProvider {
         com.razorpay.Payment selected = orderPayments.stream().filter(item -> "captured".equals(item.get("status"))).findFirst()
             .orElse(orderPayments.isEmpty() ? null : orderPayments.getLast());
         if (selected == null) return new Confirmation(providerPaymentId, UUID.fromString(internalOrder),
-            rupees(((Number) providerOrder.get("amount")).intValue()), providerOrder.get("currency"), Status.PENDING, providerPaymentId + ":pending");
+            rupees(((Number) providerOrder.get("amount")).intValue()), providerOrder.get("currency"), Status.PENDING,
+            providerPaymentId + ":pending", providerPaymentId);
         return confirmation(selected.get("id"), selected, providerOrder, internalOrder);
       }
       com.razorpay.Payment payment = client.payments.fetch(providerPaymentId);
@@ -73,7 +74,8 @@ public class RazorpayPaymentProvider implements PaymentProvider {
       String currency = payment.get("currency");
       if (paymentAmount != orderAmount || !currency.equals(order.get("currency"))) throw unavailableEvidence();
       Status status = switch (state) { case "captured" -> Status.SUCCEEDED; case "failed" -> Status.FAILED; default -> Status.PENDING; };
-      return new Confirmation(providerPaymentId, UUID.fromString(internalOrder), rupees(paymentAmount), currency, status, providerPaymentId + ":" + state);
+      return new Confirmation(providerPaymentId, UUID.fromString(internalOrder), rupees(paymentAmount), currency,
+          status, providerPaymentId + ":" + state, razorpayOrderId);
     } catch (RazorpayException ex) { throw providerFailure(ex); }
   }
 
@@ -123,7 +125,8 @@ public class RazorpayPaymentProvider implements PaymentProvider {
     String currency = payment.get("currency");
     if (paymentAmount != orderAmount || !currency.equals(order.get("currency"))) throw unavailableEvidence();
     Status status = switch (state) { case "captured" -> Status.SUCCEEDED; case "failed" -> Status.FAILED; default -> Status.PENDING; };
-    return new Confirmation(paymentId, UUID.fromString(internalOrder), rupees(paymentAmount), currency, status, paymentId + ":" + state);
+    return new Confirmation(paymentId, UUID.fromString(internalOrder), rupees(paymentAmount), currency,
+        status, paymentId + ":" + state, order.get("id"));
   }
 
   public boolean verifyCheckoutSignature(String razorpayOrderId, String razorpayPaymentId, String signature) {

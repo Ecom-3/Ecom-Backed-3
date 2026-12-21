@@ -14,7 +14,12 @@ public interface PaymentProvider {
   record Initiation(String providerPaymentId, String redirectUrl) {}
   enum Status { PENDING, SUCCEEDED, FAILED }
   record Confirmation(String providerPaymentId, UUID orderId, BigDecimal amount,
-                      String currency, Status status, String evidenceId) {}
+                      String currency, Status status, String evidenceId, String providerOrderId) {
+    public Confirmation(String providerPaymentId, UUID orderId, BigDecimal amount,
+                        String currency, Status status, String evidenceId) {
+      this(providerPaymentId, orderId, amount, currency, status, evidenceId, null);
+    }
+  }
   record RefundRequest(String providerPaymentId, BigDecimal amount, String currency, String idempotencyKey, String reason) {
     public RefundRequest(String providerPaymentId, BigDecimal amount, String currency, String idempotencyKey) {
       this(providerPaymentId, amount, currency, idempotencyKey, null);

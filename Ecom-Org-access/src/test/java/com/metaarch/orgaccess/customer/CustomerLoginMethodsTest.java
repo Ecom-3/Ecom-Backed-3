@@ -12,6 +12,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.http.HttpStatus.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
@@ -53,11 +54,59 @@ class CustomerLoginMethodsTest {
     assertTrue(result instanceof Map);
     assertFalse(((Map<?,?>)result).containsKey("code"));
   }
+  @Test void emailLoginOtpReturnsCreateAccountValidationForUnknownEmail() {
+    doNothing().when(service).rate(anyString(),anyInt());
+    when(db.queryForList(contains("LOWER(u.email)"),eq("new-customer@example.com"))).thenReturn(List.of());
+
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->service.send(new CustomerAuthController.Send("New-Customer@example.com","EMAIL_LOGIN")));
+
+    assertEquals(NOT_FOUND,error.getStatusCode());
+    assertTrue(error.getReason().contains("Create an account to continue"));
+    verify(delivery,never()).send(anyString(),anyString(),anyString());
+  }
+  @Test void mobileLoginOtpReturnsCreateAccountValidationForUnknownNumber() {
+    doNothing().when(service).rate(anyString(),anyInt());
+    when(db.queryForList(anyString(),eq("919876543210"),eq("9876543210"))).thenReturn(List.of());
+
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->service.send(new CustomerAuthController.Send("9876543210","MOBILE")));
+
+    assertEquals(NOT_FOUND,error.getStatusCode());
+    assertTrue(error.getReason().contains("Create an account to continue"));
+    verify(delivery,never()).send(anyString(),anyString(),anyString());
+  }
+  @Test void registeredMobileGetsFeatureUnavailableWhenSmsIsNotConfigured() {
+    doNothing().when(service).rate(anyString(),anyInt());
+    when(db.queryForList(anyString(),eq("919876543210"),eq("9876543210"))).thenReturn(List.of(Map.of("id",1L,"enabled",true,"locked",false,"email_verified",true)));
+    when(db.queryForObject(contains("SELECT COUNT"),eq(Integer.class),eq(1L))).thenReturn(1);
+
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->service.send(new CustomerAuthController.Send("9876543210","MOBILE")));
+
+    assertEquals(SERVICE_UNAVAILABLE,error.getStatusCode());
+    assertTrue(error.getReason().contains("Mobile login is unavailable"));
+    verify(delivery,never()).send(anyString(),anyString(),anyString());
+  }
+  @Test void unverifiedCustomerCannotRequestEmailLoginOtp() {
+    doNothing().when(service).rate(anyString(),anyInt());
+    when(db.queryForList(contains("LOWER(u.email)"),eq("customer@example.com"))).thenReturn(List.of(Map.of("id",1L,"enabled",true,"locked",false,"email_verified",false)));
+    when(db.queryForObject(contains("SELECT COUNT"),eq(Integer.class),eq(1L))).thenReturn(1);
+
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->service.send(new CustomerAuthController.Send("customer@example.com","EMAIL_LOGIN")));
+
+    assertEquals(FORBIDDEN,error.getStatusCode());
+    assertTrue(error.getReason().contains("Verify your email"));
+    verify(delivery,never()).send(anyString(),anyString(),anyString());
+  }
   @Test void disabledCustomerDoesNotReceiveEmailLoginOtp() {
     doNothing().when(service).rate(anyString(),anyInt());
     when(db.queryForList(contains("LOWER(u.email)"),eq("customer@example.com"))).thenReturn(List.of(Map.of("id",1L,"enabled",false,"locked",false,"email_verified",true)));
     when(db.queryForObject(contains("SELECT COUNT"),eq(Integer.class),eq(1L))).thenReturn(1);
-    service.send(new CustomerAuthController.Send("customer@example.com","EMAIL_LOGIN"));
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->service.send(new CustomerAuthController.Send("customer@example.com","EMAIL_LOGIN")));
+    assertEquals(FORBIDDEN,error.getStatusCode());
     verifyNoInteractions(delivery);
   }
   @Test void accountLockedAfterEmailOtpWasSentCannotLogin() {

@@ -162,7 +162,6 @@ public class CustomerAuthService {
   public Object send(CustomerAuthController.Send input) {
     String purpose=input.purpose();
     if (!Set.of("SIGNUP","RESET","MOBILE","EMAIL_LOGIN").contains(purpose)) throw new ResponseStatusException(BAD_REQUEST,"Invalid verification purpose.");
-    if (purpose.equals(MOBILE_PURPOSE) && !mobileEnabled()) throw new ResponseStatusException(SERVICE_UNAVAILABLE,"Mobile login is unavailable.");
     String destination=purpose.equals(MOBILE_PURPOSE)?mobile(input.destination()):email(input.destination());
     if (!purpose.equals(MOBILE_PURPOSE) && !destination.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) throw new ResponseStatusException(BAD_REQUEST,"Enter a valid email.");
     rate("send:"+destination,5);
@@ -171,13 +170,25 @@ public class CustomerAuthService {
       List<Map<String,Object>> users=purpose.equals(MOBILE_PURPOSE)
         ?db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE REGEXP_REPLACE(u.mobile,'[^0-9]','') IN (?,?)",destination.substring(1),destination.startsWith("+91")?destination.substring(3):destination.substring(1))
         :db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE LOWER(u.email)=?",destination);
-      if (users.size()!=1) return challenge(UUID.randomUUID().toString());
+      if (users.size()!=1) throw unregisteredAccount(purpose);
       Map<String,Object> user=users.get(0);
-      if (!isCustomer(((Number)user.get("id")).longValue())) return challenge(UUID.randomUUID().toString());
-      if (truth(user.get("locked")) || (purpose.equals(SIGNUP_PURPOSE) ? truth(user.get(EMAIL_VERIFIED)) : !truth(user.get(EMAIL_VERIFIED)))) return challenge(UUID.randomUUID().toString());
-      if ((purpose.equals(MOBILE_PURPOSE) || purpose.equals("EMAIL_LOGIN")) && !truth(user.get("enabled"))) return challenge(UUID.randomUUID().toString());
+      if (!isCustomer(((Number)user.get("id")).longValue())) throw unregisteredAccount(purpose);
+      if (truth(user.get("locked"))) throw new ResponseStatusException(FORBIDDEN,"This account is unavailable. Contact support for help.");
+      if (!truth(user.get(EMAIL_VERIFIED))) throw new ResponseStatusException(FORBIDDEN,"Verify your email before requesting a sign-in code.");
+      if ((purpose.equals(MOBILE_PURPOSE) || purpose.equals("EMAIL_LOGIN")) && !truth(user.get("enabled")))
+        throw new ResponseStatusException(FORBIDDEN,"This account is unavailable. Contact support for help.");
+      if (purpose.equals(MOBILE_PURPOSE) && !mobileEnabled()) throw new ResponseStatusException(SERVICE_UNAVAILABLE,"Mobile login is unavailable.");
       return issue(((Number)user.get("id")).longValue(),purpose,destination);
     });
+  }
+  private static ResponseStatusException unregisteredAccount(String purpose) {
+    String message=switch (purpose) {
+      case MOBILE_PURPOSE -> "No customer account is registered with this mobile number. Create an account to continue.";
+      case "EMAIL_LOGIN" -> "No customer account is registered with this email. Create an account to continue.";
+      case "RESET" -> "No customer account is registered with this email. Create an account to continue.";
+      default -> "No eligible customer account was found.";
+    };
+    return new ResponseStatusException(NOT_FOUND,message);
   }
   private Object issue(long userId,String purpose,String destination) {
     db.queryForMap("SELECT user_id FROM app_customers WHERE user_id=? FOR UPDATE",userId);

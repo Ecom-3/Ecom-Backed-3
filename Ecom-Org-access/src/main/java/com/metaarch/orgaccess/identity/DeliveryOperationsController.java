@@ -2,6 +2,7 @@ package com.metaarch.orgaccess.identity;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
@@ -17,10 +18,13 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api/delivery")
 public class DeliveryOperationsController {
+  private static final Logger log = LoggerFactory.getLogger(DeliveryOperationsController.class);
   private static final SecureRandom OTP_RANDOM = new SecureRandom();
   private static final String ASSIGNMENT_ACCEPTED = "Assignment accepted by delivery partner.";
   private static final String DELIVERY_ACCEPTED_AT = "deliveryAcceptedAt";
@@ -110,6 +114,75 @@ public class DeliveryOperationsController {
   }
   private String deliveryActionToken(Authentication auth, UUID orderId) {
     return tokens.generateDeliveryActionToken(String.valueOf(profiles.me(auth).get("id")),orderId.toString());
+  }
+
+  private String html(Object value) {
+    return Objects.toString(value, "").replace("&", "&amp;").replace("<", "&lt;")
+        .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
+  }
+
+  private String money(Object value) {
+    try { return new BigDecimal(Objects.toString(value, "0")).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString(); }
+    catch (RuntimeException ignored) { return "0.00"; }
+  }
+
+  @SuppressWarnings("unchecked")
+  private String deliveryOtpEmail(Map<String,Object> order, String code) {
+    String orderNumber = html(order.get("orderNumber") == null ? order.get("id") : order.get("orderNumber"));
+    Object rawItems = order.get("items");
+    StringBuilder items = new StringBuilder();
+    if (rawItems instanceof List<?> rows) {
+      for (Object raw : rows) {
+        if (!(raw instanceof Map<?,?> item)) continue;
+        items.append("<tr><td style='padding:10px 0;border-bottom:1px solid #e6eee9;color:#263b33'>")
+            .append("<strong>").append(html(item.get("productName"))).append("</strong><br><span style='color:#718078'>Qty: ")
+            .append(html(item.get("quantity"))).append("</span></td><td align='right' style='padding:10px 0;border-bottom:1px solid #e6eee9;white-space:nowrap'>₹")
+            .append(money(item.get("totalPrice"))).append("</td></tr>");
+      }
+    }
+    if (items.isEmpty()) items.append("<tr><td colspan='2' style='padding:10px 0;color:#718078'>Order items are being prepared.</td></tr>");
+    Object address = "";
+    Object rawAddresses = order.get("addresses");
+    if (rawAddresses instanceof List<?> rows) {
+      for (Object raw : rows) {
+        if (raw instanceof Map<?,?> row && "DELIVERY".equalsIgnoreCase(Objects.toString(row.get("addressType"), ""))) {
+          address = java.util.stream.Stream.of(row.get("addressLine1"), row.get("addressLine2"), row.get("city"), row.get("state"), row.get("postalCode"))
+              .filter(Objects::nonNull).map(Object::toString).filter(value -> !value.isBlank()).map(this::html)
+              .collect(java.util.stream.Collectors.joining(", "));
+          break;
+        }
+      }
+    }
+    String addressBlock = Objects.toString(address, "").isBlank() ? "" : "<tr><td style='padding-top:14px;color:#718078'>Delivery address</td></tr><tr><td style='padding-top:4px;line-height:1.5'>" + address + "</td></tr>";
+    return "<!doctype html><html><body style='margin:0;padding:24px;background:#f2f6f4;font-family:Arial,Helvetica,sans-serif;color:#19332a'>"
+        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0'><tr><td align='center'><table role='presentation' width='600' cellspacing='0' cellpadding='0' style='max-width:600px;width:100%;background:#fff;border:1px solid #e1e9e5'>"
+        + "<tr><td style='padding:24px 28px;background:#087451;color:#fff'><div style='font-size:13px;font-weight:bold;letter-spacing:2px'>AHAARA</div><h1 style='font-size:23px;margin:10px 0 4px'>Delivery verification code</h1><div style='font-size:14px;color:#ddf5e9'>Your order is on its way.</div></td></tr>"
+        + "<tr><td style='padding:24px 28px'><p style='margin:0 0 16px;line-height:1.6'>Give this code to the delivery partner only after you receive your order.</p><div style='padding:18px;text-align:center;background:#eff8f3;border:1px solid #cfe7da;border-radius:8px;font-size:32px;font-weight:bold;letter-spacing:8px;color:#087451'>" + html(code) + "</div><p style='margin:12px 0 20px;color:#718078;font-size:13px'>This code expires in 15 minutes. Never share it before your order arrives.</p>"
+        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='font-size:14px;line-height:1.6'><tr><td>Order number</td><td align='right'><strong>" + orderNumber + "</strong></td></tr><tr><td style='padding-top:8px'>Order total</td><td align='right' style='padding-top:8px'><strong>₹" + money(order.get("totalAmount")) + " INR</strong></td></tr>"
+        + addressBlock + "</table><h2 style='font-size:16px;margin:22px 0 8px'>Order items</h2><table role='presentation' width='100%' cellspacing='0' cellpadding='0'>" + items + "</table><p style='margin:22px 0 0;font-size:14px'>Thank you,<br>Ahaara Support</p></td></tr>"
+        + "<tr><td style='padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px'>This is an automatic delivery verification email from Ahaara.</td></tr></table></td></tr></table></body></html>";
+  }
+
+  private boolean sendOtpNotification(UUID customerId, UUID orderId, String channel, String recipient,
+      String subject, String message) {
+    try {
+      Map<String,Object> request = new LinkedHashMap<>();
+      request.put("customerId", customerId);
+      request.put("orderId", orderId);
+      request.put("notificationType", "DELIVERY_OTP");
+      request.put("channel", channel);
+      request.put("recipient", recipient);
+      request.put("subject", subject);
+      request.put("message", message);
+      Map<String,Object> created = notifications.post().uri(notificationPath).body(request).retrieve().body(Map.class);
+      if (created == null || created.get("id") == null) return false;
+      Map<String,Object> sent = notifications.post().uri(notificationPath + "/" + created.get("id") + "/send")
+          .retrieve().body(Map.class);
+      return sent != null && "SENT".equalsIgnoreCase(Objects.toString(sent.get("status"), ""));
+    } catch (RuntimeException ex) {
+      log.warn("Delivery OTP notification failed. orderId={}, channel={}", orderId, channel);
+      return false;
+    }
   }
   private void changeShipmentStatus(Map<String,Object> shipment, UUID orderId, String status, Authentication auth) {
     shipments.patch().uri(shipmentsPath+shipment.get("id")+"/status")
@@ -265,12 +338,28 @@ public class DeliveryOperationsController {
   @PostMapping("/me/orders/{orderId}/otp")
   @PreAuthorize("hasRole('DELIVERY_PARTNER')")
   @Transactional
-  public void otp(@PathVariable UUID orderId,Authentication auth) {
+  public Map<String,Boolean> otp(@PathVariable UUID orderId,Authentication auth) {
     if(!OUT_FOR_DELIVERY.equals(assigned(orderId,auth).get(STATUS)))throw invalid("Start delivery before requesting the OTP.");
     if(jdbc.queryForObject("SELECT COUNT(*) FROM delivery_verifications WHERE order_id=? AND issued_at>DATE_SUB(CURRENT_TIMESTAMP,INTERVAL 60 SECOND)",Long.class,orderId.toString())>0)throw invalid("Wait one minute before requesting another OTP.");
     Map<String,Object> order=Objects.requireNonNull(get(orders,orderPath+orderId));
     String code=String.format("%06d",OTP_RANDOM.nextInt(1000000));
     jdbc.update("INSERT INTO delivery_verifications(order_id,partner_id,code_hash,expires_at) VALUES(?,?,?,DATE_ADD(CURRENT_TIMESTAMP,INTERVAL 15 MINUTE)) ON DUPLICATE KEY UPDATE partner_id=VALUES(partner_id),code_hash=VALUES(code_hash),expires_at=VALUES(expires_at),issued_at=CURRENT_TIMESTAMP,attempts=0,consumed=0",orderId.toString(),Long.valueOf(profiles.me(auth).get("id").toString()),passwords.encode(code));
-    notifications.post().uri(notificationPath).body(Map.of(CUSTOMER_ID,order.get(CUSTOMER_ID),"orderId",orderId.toString(),"notificationType","ORDER_STATUS_UPDATED","channel","PUSH","subject","Your delivery OTP","message","Your delivery OTP is "+code+". It expires in 15 minutes. Share it only when your order arrives.")).retrieve().toBodilessEntity();
+    UUID customerId=UUID.fromString(String.valueOf(order.get(CUSTOMER_ID)));
+    String orderNumber=Objects.toString(order.get("orderNumber"),orderId.toString());
+    String subject="Delivery verification code for "+orderNumber;
+    String appMessage="Your delivery verification code for order "+orderNumber+" is "+code+". Share it with the delivery partner only after you receive your order. It expires in 15 minutes.";
+    boolean notificationDelivered=sendOtpNotification(customerId,orderId,"PUSH",null,subject,appMessage);
+    String customerEmail=null;
+    try {
+      customerEmail=jdbc.queryForObject("SELECT u.email FROM customers c JOIN users u ON u.id=c.user_id WHERE c.id=UNHEX(REPLACE(?,'-',''))",String.class,customerId.toString());
+    } catch (org.springframework.dao.EmptyResultDataAccessException ignored) {
+      log.warn("No customer email is registered for delivery OTP. orderId={}",orderId);
+    }
+    boolean emailDelivered=false;
+    if(customerEmail!=null&&!customerEmail.isBlank()) {
+      emailDelivered=sendOtpNotification(customerId,orderId,"EMAIL",customerEmail,subject,deliveryOtpEmail(order,code));
+    }
+    if(!notificationDelivered&&!emailDelivered) log.error("Delivery OTP could not be delivered by notification or email. orderId={}",orderId);
+    return Map.of("notificationDelivered",notificationDelivered,"emailDelivered",emailDelivered);
   }
 }

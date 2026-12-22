@@ -176,11 +176,19 @@ public class DeliveryOperationsController {
       request.put("message", message);
       Map<String,Object> created = notifications.post().uri(notificationPath).body(request).retrieve().body(Map.class);
       if (created == null || created.get("id") == null) return false;
+      // The web/app notification is the durable customer-visible record. The
+      // PUSH sender is a placeholder and can remain PENDING when sending is
+      // disabled, so its separate /send result must not invalidate the OTP.
+      if ("PUSH".equalsIgnoreCase(channel)) return true;
       Map<String,Object> sent = notifications.post().uri(notificationPath + "/" + created.get("id") + "/send")
           .retrieve().body(Map.class);
       return sent != null && "SENT".equalsIgnoreCase(Objects.toString(sent.get("status"), ""));
     } catch (RuntimeException ex) {
-      log.warn("Delivery OTP notification failed. orderId={}, channel={}", orderId, channel);
+      if (ex instanceof org.springframework.web.client.RestClientResponseException responseFailure) {
+        log.warn("Delivery OTP notification request failed. orderId={}, channel={}, status={}", orderId, channel, responseFailure.getStatusCode().value());
+      } else {
+        log.warn("Delivery OTP notification request failed. orderId={}, channel={}, errorType={}", orderId, channel, ex.getClass().getSimpleName());
+      }
       return false;
     }
   }

@@ -351,9 +351,15 @@ public class DeliveryOperationsController {
     boolean notificationDelivered=sendOtpNotification(customerId,orderId,"PUSH",null,subject,appMessage);
     String customerEmail=null;
     try {
-      customerEmail=jdbc.queryForObject("SELECT u.email FROM customers c JOIN users u ON u.id=c.user_id WHERE c.id=UNHEX(REPLACE(?,'-',''))",String.class,customerId.toString());
+      customerEmail=jdbc.queryForObject("SELECT email FROM app_customers WHERE id=UNHEX(REPLACE(?,'-',''))",String.class,customerId.toString());
     } catch (org.springframework.dao.EmptyResultDataAccessException ignored) {
-      log.warn("No customer email is registered for delivery OTP. orderId={}",orderId);
+      try {
+        customerEmail=jdbc.queryForObject("SELECT u.email FROM customers c JOIN users u ON u.id=c.user_id WHERE c.id=UNHEX(REPLACE(?,'-',''))",String.class,customerId.toString());
+      } catch (org.springframework.dao.EmptyResultDataAccessException legacyAccountMissing) {
+        log.warn("No customer email is registered for delivery OTP. orderId={}",orderId);
+      }
+    } catch (org.springframework.dao.DataAccessException lookupFailure) {
+      log.warn("Customer email lookup failed for delivery OTP. orderId={}",orderId);
     }
     boolean emailDelivered=false;
     if(customerEmail!=null&&!customerEmail.isBlank()) {

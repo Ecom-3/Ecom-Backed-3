@@ -365,7 +365,10 @@ public class DeliveryOperationsController {
     if(customerEmail!=null&&!customerEmail.isBlank()) {
       emailDelivered=sendOtpNotification(customerId,orderId,"EMAIL",customerEmail,subject,deliveryOtpEmail(order,code));
     }
-    if(!notificationDelivered&&!emailDelivered) log.error("Delivery OTP could not be delivered by notification or email. orderId={}",orderId);
+    if(!notificationDelivered&&!emailDelivered) {
+      jdbc.update("DELETE FROM delivery_verifications WHERE order_id=? AND partner_id=?",orderId.toString(),Long.valueOf(profiles.me(auth).get("id").toString()));
+      log.error("Delivery OTP could not be delivered by notification or email. Undelivered code cleared to allow retry. orderId={}",orderId);
+    }
     return Map.of("notificationDelivered",notificationDelivered,"emailDelivered",emailDelivered);
   }
 }

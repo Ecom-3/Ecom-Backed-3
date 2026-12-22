@@ -189,13 +189,25 @@ public class StoreDeliveryService {
         .map(StoreDeliveryZone::getLocationId).filter(java.util.Objects::nonNull)
         .map(String::trim).filter(value -> !value.isBlank()).distinct().toList();
     if (sameStore.size() == 1) return sameStore.getFirst();
-    if (sameStore.size() > 1) throw new IllegalArgumentException("Store delivery location mappings conflict. Contact the store administrator.");
+    if (sameStore.size() > 1) throw new IllegalArgumentException("Store '" + zone.getStoreId()
+        + "' has conflicting delivery location IDs: " + String.join(", ", sameStore)
+        + ". Ask a Global Admin to correct the store's location assignment so all delivery zones use one location.");
     Store store = requireStore(zone.getStoreId());
     List<String> region = store.getLocation() == null || store.getLocation().isBlank() ? List.of()
         : zones.findMappedLocationIdsForStoreRegion(store.getLocation().trim()).stream()
             .filter(java.util.Objects::nonNull).map(String::trim).filter(value -> !value.isBlank()).distinct().toList();
     if (region.size() == 1) return region.getFirst();
-    throw new IllegalArgumentException("Store delivery location mapping is missing or ambiguous. Configure an authoritative location mapping first.");
+    // The store's persisted location is assigned by the catalog access layer
+    // and is authoritative for a first zone. Requiring an existing zone here
+    // made it impossible to create the initial mapping for a new store.
+    if (region.isEmpty()) return canonicalStoreLocation(store);
+    String assignedLocation = canonicalStoreLocation(store);
+    List<String> exactRegionMatch = region.stream().filter(value -> value.equalsIgnoreCase(assignedLocation)).toList();
+    if (exactRegionMatch.size() == 1) return exactRegionMatch.getFirst();
+    String storeLabel = store.getName() == null || store.getName().isBlank() ? store.getId() : store.getName();
+    throw new IllegalArgumentException("Store '" + storeLabel + "' is assigned to '" + store.getLocation()
+        + "', which matches multiple delivery location IDs: " + String.join(", ", region)
+        + ". Ask a Global Admin to correct the store assignment so it matches exactly one configured location, then retry.");
   }
 
   private String canonicalStoreLocation(Store store) {

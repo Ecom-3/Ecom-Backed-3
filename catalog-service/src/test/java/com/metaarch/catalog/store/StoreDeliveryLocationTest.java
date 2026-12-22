@@ -12,7 +12,7 @@ class StoreDeliveryLocationTest {
   final StoreDeliveryService service=new StoreDeliveryService(stores,zones,methods,mock(OpenRouteServiceClient.class));
   StoreDeliveryZone zone(long id,String location){var z=new StoreDeliveryZone();ReflectionTestUtils.setField(z,"id",id);z.setStoreId("main");z.setLocationId(location);return z;}
   StoreDeliveryZoneRequest request(){return new StoreDeliveryZoneRequest(BigDecimal.ZERO,BigDecimal.TEN,25,40,new BigDecimal("30"),new BigDecimal("499"),BigDecimal.ZERO,"Active",List.of());}
-  void store(){var store=new Store();store.setId("main");store.setLocation("Hyderabad");when(stores.findById("main")).thenReturn(Optional.of(store));}
+  void store(){var store=new Store();store.setId("main");store.setName("Main Store");store.setLocation("Hyderabad");when(stores.findById("main")).thenReturn(Optional.of(store));}
   @Test void newRadiusInheritsExistingStoreMappingAndFees(){
     store();when(zones.findByStoreIdOrderByMinRadiusKmAsc("main")).thenReturn(List.of(zone(1,"hyderabad")));
     when(zones.save(any())).thenAnswer(call->call.getArgument(0));
@@ -39,13 +39,21 @@ class StoreDeliveryLocationTest {
   @Test void conflictingStoreMappingsFailClosed(){
     var legacy=zone(18,null);when(zones.findById(18L)).thenReturn(Optional.of(legacy));
     when(zones.findByStoreIdOrderByMinRadiusKmAsc("main")).thenReturn(List.of(zone(1,"hyderabad"),zone(2,"chennai")));
-    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("conflict");
+    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("conflicting delivery location IDs").hasMessageContaining("hyderabad, chennai").hasMessageContaining("Global Admin");
   }
   @Test void storeLocationIsStableFallbackDespiteOtherRegionMappings(){
     store();var legacy=zone(18,null);when(zones.findById(18L)).thenReturn(Optional.of(legacy));
-    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing or ambiguous");
+    assertThat(service.getZoneLocation(18L).locationId()).isEqualTo("Hyderabad");
     when(zones.findMappedLocationIdsForStoreRegion("Hyderabad")).thenReturn(List.of("hyderabad","another-location"));
-    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing or ambiguous");
+    assertThat(service.getZoneLocation(18L).locationId()).isEqualTo("hyderabad");
+  }
+  @Test void ambiguousRegionWithoutAnExactAssignedLocationFailsWithActionableValidation(){
+    store();var legacy=zone(18,null);when(zones.findById(18L)).thenReturn(Optional.of(legacy));
+    when(zones.findMappedLocationIdsForStoreRegion("Hyderabad")).thenReturn(List.of("north-zone","south-zone"));
+    assertThatThrownBy(()->service.getZoneLocation(18L)).isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Main Store").hasMessageContaining("Hyderabad").hasMessageContaining("multiple delivery location IDs")
+        .hasMessageContaining("north-zone, south-zone").hasMessageContaining("Global Admin");
   }
   @Test void explicitMappingIsPreserved(){
     when(zones.findById(18L)).thenReturn(Optional.of(zone(18,"hyderabad")));

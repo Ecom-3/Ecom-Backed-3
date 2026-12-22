@@ -970,7 +970,8 @@ clear_service_ports() {
 
 wait_for_health() {
     local name="$1" port="$2" attempt health_url="http://127.0.0.1:$2/actuator/health"
-    for ((attempt=0; attempt<60; attempt++)); do
+    local health_attempts=150 health_interval=2
+    for ((attempt=0; attempt<health_attempts; attempt++)); do
         if health="$(curl --silent --show-error --fail --max-time 3 "$health_url" 2>/dev/null)" &&
            [[ "$health" == *'"status":"UP"'* || "$health" == *'"status": "UP"'* ]]; then
             printf 'Healthy: %s\n' "$name"
@@ -978,7 +979,7 @@ wait_for_health() {
         fi
         sleep 2
     done
-    printf 'Service %s did not become healthy. Inspect %s/%s.log; startup is not verified.\n' "$name" "$LOG_DIR" "$name" >&2
+    printf 'Service %s did not become healthy within %s seconds. Inspect %s/%s.log; startup is not verified.\n' "$name" "$((health_attempts * health_interval))" "$LOG_DIR" "$name" >&2
     return 1
 }
 

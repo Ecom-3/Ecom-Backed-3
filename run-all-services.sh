@@ -529,7 +529,7 @@ provision_inventory_schema() {
 }
 
 provision_notification_schema() {
-    local database_exists domain_tables columns_ready templates_ready legacy_schema_exists sql_file
+    local database_exists domain_tables columns_ready templates_ready delivery_otp_check_ready legacy_schema_exists sql_file
     database_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='notification-service'")" || return 1
     if [[ "$database_exists" != 1 ]]; then
         legacy_schema_exists="$(mysql_query "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='notification_service'")" || return 1
@@ -544,7 +544,8 @@ provision_notification_schema() {
         if [[ "$domain_tables" == 2 ]]; then
             columns_ready="$(mysql_query "SELECT (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='notification-service' AND table_name='notifications' AND column_name IN ('id','customer_id','order_id','notification_type','channel','recipient','subject','message','status','source_event_id','failure_reason','sent_at','scheduled_at','read_at','cleared_at','created_at','updated_at')) + (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='notification-service' AND table_name='notification_templates' AND column_name IN ('id','name','notification_type','channel','subject_template','message_template','status','created_at','updated_at'))")" || return 1
             templates_ready="$(mysql_query "SELECT COUNT(DISTINCT notification_type) FROM \`notification-service\`.notification_templates WHERE channel='EMAIL' AND status='ACTIVE' AND notification_type IN ('PAYMENT_SUCCESS','PAYMENT_FAILED','ORDER_CONFIRMED')")" || return 1
-            if [[ "$columns_ready" == 26 && "$templates_ready" == 3 ]]; then
+            delivery_otp_check_ready="$(mysql_query "SELECT COUNT(*) FROM information_schema.check_constraints WHERE constraint_schema='notification-service' AND constraint_name='notifications_chk_2' AND check_clause LIKE '%DELIVERY_OTP%'")" || return 1
+            if [[ "$columns_ready" == 26 && "$templates_ready" == 3 && "$delivery_otp_check_ready" == 1 ]]; then
                 printf 'Notification schema already provisioned.\n'
                 return 0
             fi

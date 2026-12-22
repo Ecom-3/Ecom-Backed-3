@@ -82,7 +82,7 @@ EXECUTE notification_stmt;
 DEALLOCATE PREPARE notification_stmt;
 SET @notification_sql = IF(
   (SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=@notification_schema AND table_name='notifications' AND constraint_name='notifications_chk_2' AND constraint_type='CHECK') = 0,
-  'ALTER TABLE notifications ADD CONSTRAINT notifications_chk_2 CHECK (notification_type IN (''ORDER_CREATED'',''ORDER_CONFIRMED'',''ORDER_STATUS_UPDATED'',''ORDER_CANCELLED'',''PAYMENT_SUCCESS'',''PAYMENT_FAILED'',''PAYMENT_REFUNDED'',''PAYMENT_REFUND_INITIATED'',''PAYMENT_REFUND_COMPLETED'',''FULFILLMENT_CREATED'',''SHIPMENT_CREATED'',''SHIPMENT_DELIVERED'',''PROMOTION''))', 'SELECT 1'
+  'ALTER TABLE notifications ADD CONSTRAINT notifications_chk_2 CHECK (notification_type IN (''ORDER_CREATED'',''ORDER_CONFIRMED'',''ORDER_STATUS_UPDATED'',''ORDER_CANCELLED'',''PAYMENT_SUCCESS'',''PAYMENT_FAILED'',''PAYMENT_REFUNDED'',''PAYMENT_REFUND_INITIATED'',''PAYMENT_REFUND_COMPLETED'',''FULFILLMENT_CREATED'',''SHIPMENT_CREATED'',''SHIPMENT_DELIVERED'',''DELIVERY_OTP'',''PROMOTION''))', 'SELECT 1'
 );
 PREPARE notification_stmt FROM @notification_sql;
 EXECUTE notification_stmt;

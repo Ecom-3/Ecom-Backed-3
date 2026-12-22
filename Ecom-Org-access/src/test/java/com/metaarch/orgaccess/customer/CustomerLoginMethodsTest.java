@@ -3,6 +3,7 @@ package com.metaarch.orgaccess.customer;
 import com.metaarch.orgaccess.security.JwtProperties;
 import com.metaarch.orgaccess.security.JwtTokenProvider;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.List;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -20,7 +21,9 @@ class CustomerLoginMethodsTest {
   private final JdbcTemplate db=mock(JdbcTemplate.class);
   private final PasswordEncoder passwords=mock(PasswordEncoder.class);
   private final OtpDelivery delivery=mock(OtpDelivery.class);
-  private final CustomerAuthService service=spy(new CustomerAuthService(db,passwords,mock(JwtTokenProvider.class),mock(JwtProperties.class),delivery,mock(PlatformTransactionManager.class)));
+  private final JwtTokenProvider tokens=mock(JwtTokenProvider.class);
+  private final JwtProperties jwt=mock(JwtProperties.class);
+  private final CustomerAuthService service=spy(new CustomerAuthService(db,passwords,tokens,jwt,delivery,mock(PlatformTransactionManager.class)));
 
   @Test void mobilePasswordLookupUsesNormalizedContactAndRejectsUnknownAccount() {
     doNothing().when(service).rate(anyString(),anyInt());
@@ -54,16 +57,45 @@ class CustomerLoginMethodsTest {
     assertTrue(result instanceof Map);
     assertFalse(((Map<?,?>)result).containsKey("code"));
   }
-  @Test void emailLoginOtpReturnsCreateAccountValidationForUnknownEmail() {
+  @Test void unknownEmailOtpCreatesPendingAccountAndSendsCode() {
     doNothing().when(service).rate(anyString(),anyInt());
-    when(db.queryForList(contains("LOWER(u.email)"),eq("new-customer@example.com"))).thenReturn(List.of());
+    Map<String,Object> pendingAccount=new HashMap<>();
+    pendingAccount.put("id",1L); pendingAccount.put("password_hash",null); pendingAccount.put("mobile",null);
+    pendingAccount.put("enabled",false); pendingAccount.put("locked",false); pendingAccount.put("email_verified",false); pendingAccount.put("full_name","Customer");
+    when(db.queryForList(contains("LOWER(u.email)"),eq("new-customer@example.com"))).thenReturn(List.of(),List.of(pendingAccount));
+    when(db.queryForObject(contains("SELECT COUNT"),eq(Integer.class),eq(1L))).thenReturn(1);
+    when(db.query(contains("SELECT sent_at"),any(org.springframework.jdbc.core.RowMapper.class),eq(1L),eq("EMAIL_LOGIN"))).thenReturn(List.of());
+    when(db.queryForMap(contains("SELECT user_id FROM app_customers"),eq(1L))).thenReturn(Map.of("user_id",1L));
 
-    ResponseStatusException error=assertThrows(ResponseStatusException.class,
-        ()->service.send(new CustomerAuthController.Send("New-Customer@example.com","EMAIL_LOGIN")));
+    Object challenge=service.send(new CustomerAuthController.Send("New-Customer@example.com","EMAIL_LOGIN"));
 
-    assertEquals(NOT_FOUND,error.getStatusCode());
-    assertTrue(error.getReason().contains("Create an account to continue"));
-    verify(delivery,never()).send(anyString(),anyString(),anyString());
+    assertTrue(challenge instanceof Map);
+    assertTrue(((Map<?,?>)challenge).get("challengeId") instanceof String);
+    verify(db).update(contains("INSERT IGNORE INTO app_customers"),any(),eq("new-customer@example.com"),eq("new-customer@example.com"));
+    verify(delivery).send(eq("new-customer@example.com"),matches("[0-9]{6}"),eq("EMAIL_LOGIN"));
+  }
+  @Test void correctEmailOtpActivatesFirstTimeCustomerAndReturnsSession() {
+    String challengeId="email-challenge";
+    Map<String,Object> pendingAccount=new HashMap<>();
+    pendingAccount.put("enabled",false); pendingAccount.put("locked",false); pendingAccount.put("email_verified",false);
+    pendingAccount.put("password_hash",null); pendingAccount.put("mobile",null); pendingAccount.put("full_name","Customer");
+    when(db.queryForList(contains("pending_signups"),eq(challengeId))).thenReturn(List.of());
+    when(db.queryForList(contains("app_customer_otp"),eq(challengeId))).thenReturn(List.of(Map.of("consumed",false,"attempts",0,"expires_at",Timestamp.from(Instant.now().plusSeconds(100)),"code_hash","email-code-hash","user_id",1L,"purpose","EMAIL_LOGIN")));
+    when(passwords.matches("123456","email-code-hash")).thenReturn(true);
+    when(db.queryForList(contains("SELECT enabled,locked,email_verified"),eq(1L))).thenReturn(List.of(pendingAccount));
+    when(db.queryForObject(contains("SELECT COUNT"),eq(Integer.class),eq(1L))).thenReturn(1);
+    when(db.queryForObject(contains("SELECT username"),eq(String.class),eq(1L))).thenReturn("new-customer@example.com");
+    when(db.queryForMap(contains("BIN_TO_UUID(id)"),eq("new-customer@example.com"))).thenReturn(Map.of("email","new-customer@example.com","name","Customer","role","customer"));
+    when(tokens.generateCustomerToken("new-customer@example.com")).thenReturn("signed-token");
+    when(jwt.getExpirationMillis()).thenReturn(60000L);
+
+    Object result=service.verify(new CustomerAuthController.Verify(challengeId,"123456"));
+
+    assertTrue(result instanceof Map);
+    assertEquals("signed-token",((Map<?,?>)result).get("token"));
+    verify(db).update(contains("UPDATE app_customers SET enabled=TRUE,email_verified=TRUE"),eq(1L));
+    verify(db).update(contains("INSERT IGNORE INTO app_customer_contacts"),eq(1L));
+    verify(db).update(contains("SET consumed=TRUE WHERE id"),eq(challengeId));
   }
   @Test void mobileLoginOtpReturnsCreateAccountValidationForUnknownNumber() {
     doNothing().when(service).rate(anyString(),anyInt());

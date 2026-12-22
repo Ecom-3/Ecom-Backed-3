@@ -168,23 +168,34 @@ public class CustomerAuthService {
     return tx.execute(status -> {
       if (purpose.equals(SIGNUP_PURPOSE)) return resendPendingSignup(destination);
       List<Map<String,Object>> users=purpose.equals(MOBILE_PURPOSE)
-        ?db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE REGEXP_REPLACE(u.mobile,'[^0-9]','') IN (?,?)",destination.substring(1),destination.startsWith("+91")?destination.substring(3):destination.substring(1))
-        :db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE LOWER(u.email)=?",destination);
+        ?db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked,u.mobile,u.full_name FROM app_customers u WHERE REGEXP_REPLACE(u.mobile,'[^0-9]','') IN (?,?)",destination.substring(1),destination.startsWith("+91")?destination.substring(3):destination.substring(1))
+        :db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked,u.mobile,u.full_name FROM app_customers u WHERE LOWER(u.email)=?",destination);
+      if (users.isEmpty() && purpose.equals("EMAIL_LOGIN")) {
+        createPendingEmailCustomer(destination);
+        users=db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked,u.mobile,u.full_name FROM app_customers u WHERE LOWER(u.email)=?",destination);
+      }
       if (users.size()!=1) throw unregisteredAccount(purpose);
       Map<String,Object> user=users.get(0);
       if (!isCustomer(((Number)user.get("id")).longValue())) throw unregisteredAccount(purpose);
+      boolean pendingEmailCustomer=isPendingEmailCustomer(user);
       if (truth(user.get("locked"))) throw new ResponseStatusException(FORBIDDEN,"This account is unavailable. Contact support for help.");
-      if (!truth(user.get(EMAIL_VERIFIED))) throw new ResponseStatusException(FORBIDDEN,"Verify your email before requesting a sign-in code.");
-      if ((purpose.equals(MOBILE_PURPOSE) || purpose.equals("EMAIL_LOGIN")) && !truth(user.get("enabled")))
+      if (!truth(user.get(EMAIL_VERIFIED)) && !pendingEmailCustomer) throw new ResponseStatusException(FORBIDDEN,"Verify your email before requesting a sign-in code.");
+      if ((purpose.equals(MOBILE_PURPOSE) || purpose.equals("EMAIL_LOGIN")) && !truth(user.get("enabled")) && !pendingEmailCustomer)
         throw new ResponseStatusException(FORBIDDEN,"This account is unavailable. Contact support for help.");
       if (purpose.equals(MOBILE_PURPOSE) && !mobileEnabled()) throw new ResponseStatusException(SERVICE_UNAVAILABLE,"Mobile login is unavailable.");
       return issue(((Number)user.get("id")).longValue(),purpose,destination);
     });
   }
+  private void createPendingEmailCustomer(String address) {
+    db.update("INSERT IGNORE INTO app_customers(id,username,email,mobile,full_name,password_hash,enabled,locked,email_verified) VALUES(UNHEX(REPLACE(?,'-','')),?,?,NULL,'Customer',NULL,FALSE,FALSE,FALSE)",UUID.randomUUID().toString(),address,address);
+  }
+  private static boolean isPendingEmailCustomer(Map<String,Object> user) {
+    return !truth(user.get("enabled")) && !truth(user.get("locked")) && !truth(user.get(EMAIL_VERIFIED))
+        && user.get("password_hash")==null && user.get("mobile")==null && "Customer".equals(user.get("full_name"));
+  }
   private static ResponseStatusException unregisteredAccount(String purpose) {
     String message=switch (purpose) {
       case MOBILE_PURPOSE -> "No customer account is registered with this mobile number. Create an account to continue.";
-      case "EMAIL_LOGIN" -> "No customer account is registered with this email. Create an account to continue.";
       case "RESET" -> "No customer account is registered with this email. Create an account to continue.";
       default -> "No eligible customer account was found.";
     };
@@ -219,12 +230,17 @@ public class CustomerAuthService {
       db.update("UPDATE app_customer_otp SET attempts=attempts+1 WHERE id=?",input.challengeId());
       if (!passwords.matches(input.code(),(String)otp.get("code_hash"))) return INVALID_OR_EXPIRED_CODE;
       long id=((Number)otp.get("user_id")).longValue();
-      if (Set.of("MOBILE","EMAIL_LOGIN").contains((String)otp.get("purpose"))) {
-        List<Map<String,Object>> accounts=db.queryForList("SELECT enabled,locked,email_verified FROM app_customers WHERE user_id=? FOR UPDATE",id);
-        if (accounts.size()!=1 || !truth(accounts.get(0).get("enabled")) || truth(accounts.get(0).get("locked")) || !truth(accounts.get(0).get(EMAIL_VERIFIED))) return INVALID_OR_EXPIRED_CODE;
+      String purpose=(String)otp.get("purpose");
+      if (Set.of("MOBILE","EMAIL_LOGIN").contains(purpose)) {
+        List<Map<String,Object>> accounts=db.queryForList("SELECT enabled,locked,email_verified,password_hash,mobile,full_name FROM app_customers WHERE user_id=? FOR UPDATE",id);
+        if (accounts.size()!=1 || truth(accounts.get(0).get("locked"))) return INVALID_OR_EXPIRED_CODE;
+        Map<String,Object> account=accounts.get(0);
+        if (purpose.equals("EMAIL_LOGIN") && isPendingEmailCustomer(account)) {
+          db.update("UPDATE app_customers SET enabled=TRUE,email_verified=TRUE WHERE user_id=? AND enabled=FALSE AND email_verified=FALSE",id);
+          db.update("INSERT IGNORE INTO app_customer_contacts(contact,customer_user_id) SELECT CONCAT('email:',LOWER(email)),user_id FROM app_customers WHERE user_id=?",id);
+        } else if (!truth(account.get("enabled")) || !truth(account.get(EMAIL_VERIFIED))) return INVALID_OR_EXPIRED_CODE;
       }
       db.update("UPDATE app_customer_otp SET consumed=TRUE WHERE id=?",input.challengeId());
-      String purpose=(String)otp.get("purpose");
       if (purpose.equals("RESET")) {
         String resetToken=UUID.randomUUID().toString()+UUID.randomUUID();
         db.update("UPDATE app_customer_otp SET reset_hash=?,reset_expires_at=? WHERE id=?",passwords.encode(resetToken),Timestamp.from(Instant.now().plusSeconds(300)),input.challengeId());

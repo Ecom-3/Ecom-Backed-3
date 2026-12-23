@@ -14,11 +14,14 @@ import com.metaarch.notification.template.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NotificationService {
+  private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
   private static final String CHANNEL_TAG = "channel";
   private static final String NOTIFICATIONS_FAILED = "notifications.failed";
 
@@ -80,14 +83,14 @@ public class NotificationService {
   private String broadcastEmailBody(String subject,String message) {
     String heading=Objects.toString(subject, "Ahaara notification").trim();
     String content=Objects.toString(message, "").trim()
-        .replaceAll("(?i)<br\\s*/?>", "\\n")
-        .replaceAll("(?i)</(p|div|h[1-6]|li|tr)>", "\\n")
+        .replaceAll("(?i)<br\\s*/?>", "\n")
+        .replaceAll("(?i)</(p|div|h[1-6]|li|tr)>", "\n")
         .replaceAll("<[^>]*>", "")
         .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
-        .replace("&gt;", ">").replace("&quot;", "\\\"").replace("&#39;", "'")
-        .replaceAll("\\n{3,}", "\\n\\n").trim();
-    return "AHAARA\\n" + heading + "\\n\\n" + content
-        + "\\n\\nThank you,\\nAhaara Support\\nThis email was sent because you have an Ahaara account.";
+        .replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+        .replaceAll("\n{3,}", "\n\n").trim();
+    return "AHAARA\n" + heading + "\n\n" + content
+        + "\n\nThank you,\nAhaara Support\nThis email was sent because you have an Ahaara account.";
   }
 
   @Transactional
@@ -261,7 +264,10 @@ public class NotificationService {
       notification.markSent(Instant.now());
       meterRegistry.counter("notifications.sent", CHANNEL_TAG, notification.getChannel().name()).increment();
     } catch (RuntimeException ex) {
-      notification.markFailed(deliveryFailureReason(notification, ex));
+      String reason = deliveryFailureReason(notification, ex);
+      notification.markFailed(reason);
+      log.warn("Notification delivery failed. notificationId={}, channel={}, reason={}",
+          notification.getId(), notification.getChannel(), reason, ex);
       meterRegistry.counter(NOTIFICATIONS_FAILED, CHANNEL_TAG, notification.getChannel().name()).increment();
     }
   }

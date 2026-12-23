@@ -28,10 +28,15 @@ public class EmailNotificationSender implements NotificationSender {
       helper.setSubject(notification.getSubject());
       boolean htmlOrderEmail = notification.getNotificationType() == NotificationType.ORDER_CONFIRMED
           || notification.getNotificationType() == NotificationType.ORDER_CANCELLED
-          || notification.getNotificationType() == NotificationType.SHIPMENT_DELIVERED
+          || notification.getNotificationType() == NotificationType.ORDER_STATUS_UPDATED;
+      boolean deliveryEmail = notification.getNotificationType() == NotificationType.SHIPMENT_DELIVERED
           || notification.getNotificationType() == NotificationType.DELIVERY_OTP;
-      if (htmlOrderEmail) helper.setText(notification.getMessage(), true);
-      else helper.setText(notification.getMessage(), false);
+      // Delivery emails are submitted by another service. Older deployments may
+      // contain an HTML body; always convert these messages to readable text.
+      boolean htmlMessage = !deliveryEmail && (htmlOrderEmail || isHtmlDocument(notification.getMessage()));
+      String body = deliveryEmail ? toReadableText(notification.getMessage()) : notification.getMessage();
+      if (htmlMessage) helper.setText(body, true);
+      else helper.setText(body, false);
       mailSender.send(message);
     } catch (MessagingException ex) {
       throw new EmailDeliveryException("Email delivery failed", ex);
@@ -40,6 +45,26 @@ public class EmailNotificationSender implements NotificationSender {
       // the exception visible to the dispatcher without persisting its message.
       throw new EmailDeliveryException("Email delivery failed", ex);
     }
+  }
+
+  private static boolean isHtmlDocument(String body) {
+    if (body == null) return false;
+    String trimmed = body.stripLeading();
+    return trimmed.regionMatches(true, 0, "<!doctype html", 0, 14)
+        || trimmed.regionMatches(true, 0, "<html", 0, 5);
+  }
+
+  private static String toReadableText(String body) {
+    if (body == null || body.isBlank()) return "";
+    return body.replaceAll("(?i)<br\\s*/?>", "\\n")
+        .replaceAll("(?i)</(p|tr|h1|h2|table|div)>", "\\n")
+        .replaceAll("(?i)</td>", "  ")
+        .replaceAll("<[^>]*>", "")
+        .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
+        .replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&#8377;", "INR ").replace("&middot;", "·")
+        .replaceAll("(?m)[ \\t]+$", "")
+        .replaceAll("\\n{3,}", "\\n\\n").trim();
   }
 
 }

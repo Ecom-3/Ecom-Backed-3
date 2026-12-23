@@ -56,8 +56,8 @@ public class CustomerAccountController {
     int customerLimit=(int)Math.max(0,Math.min((long)size,customerCount-offset));
     List<NotificationRecipient> recipients=new java.util.ArrayList<>(size);
     if(customerLimit>0) {
-      recipients.addAll(db.query("SELECT BIN_TO_UUID(id) AS id FROM app_customers WHERE enabled=TRUE AND locked=FALSE ORDER BY id LIMIT ? OFFSET ?",
-          (rs,row)->new NotificationRecipient(rs.getString("id"),"PUSH",null),customerLimit,offset));
+      recipients.addAll(db.query("SELECT BIN_TO_UUID(id) AS id,full_name,LOWER(TRIM(email)) AS email FROM app_customers WHERE enabled=TRUE AND locked=FALSE ORDER BY id LIMIT ? OFFSET ?",
+          (rs,row)->new NotificationRecipient(rs.getString("id"),"PUSH",null,rs.getString("email"),rs.getString("full_name")),customerLimit,offset));
     }
     int staffLimit=size-recipients.size();
     if(staffQuery!=null&&staffLimit>0&&offset+customerLimit>=customerCount) {
@@ -66,7 +66,7 @@ public class CustomerAccountController {
       args.add(staffLimit);args.add(staffOffset);
       recipients.addAll(db.query(staffQuery.selectSql(),(rs,row)->new NotificationRecipient(
           java.util.UUID.nameUUIDFromBytes(("staff-user:"+rs.getString("id")).getBytes(StandardCharsets.UTF_8)).toString(),
-          "EMAIL",rs.getString("email")),args.toArray()));
+          "EMAIL",rs.getString("email"),rs.getString("email"),rs.getString("email")),args.toArray()));
     }
     int pages=(int)Math.ceil((double)total/size);
     return new NotificationRecipientPage(recipients,page,size,total,pages);
@@ -91,7 +91,7 @@ public class CustomerAccountController {
   }
 
   private record StaffRecipientQuery(String selectSql,String countSql,List<Object> args) { }
-  public record NotificationRecipient(String id,String channel,String recipient) {}
+  public record NotificationRecipient(String id,String channel,String recipient,String email,String name) {}
   public record NotificationRecipientPage(List<NotificationRecipient> content,int page,int size,long totalElements,int totalPages) {}
   public record Name(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=120) String name) {}
   public record SupportTicket(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=4000) String message) {}

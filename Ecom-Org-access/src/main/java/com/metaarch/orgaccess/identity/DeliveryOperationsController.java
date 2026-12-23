@@ -116,11 +116,6 @@ public class DeliveryOperationsController {
     return tokens.generateDeliveryActionToken(String.valueOf(profiles.me(auth).get("id")),orderId.toString());
   }
 
-  private String html(Object value) {
-    return Objects.toString(value, "").replace("&", "&amp;").replace("<", "&lt;")
-        .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
-  }
-
   private String money(Object value) {
     try { return new BigDecimal(Objects.toString(value, "0")).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString(); }
     catch (RuntimeException ignored) { return "0.00"; }
@@ -128,39 +123,41 @@ public class DeliveryOperationsController {
 
   @SuppressWarnings("unchecked")
   private String deliveryOtpEmail(Map<String,Object> order, String code) {
-    String orderNumber = html(order.get("orderNumber") == null ? order.get("id") : order.get("orderNumber"));
+    String orderNumber = Objects.toString(order.get("orderNumber"), Objects.toString(order.get("id"), ""));
+    StringBuilder email = new StringBuilder();
+    email.append("AHAARA\nDELIVERY VERIFICATION CODE\n\n")
+        .append("Give this code to the delivery partner only after your order arrives.\n\n")
+        .append("Verification code: ").append(code).append("\n")
+        .append("Expires in: 15 minutes\n")
+        .append("Do not share this code before receiving your order.\n\n")
+        .append("ORDER DETAILS\n")
+        .append("Order number: ").append(orderNumber).append('\n')
+        .append("Order total: INR ").append(money(order.get("totalAmount"))).append("\n\n")
+        .append("ITEMS\n");
     Object rawItems = order.get("items");
-    StringBuilder items = new StringBuilder();
     if (rawItems instanceof List<?> rows) {
       for (Object raw : rows) {
         if (!(raw instanceof Map<?,?> item)) continue;
-        items.append("<tr><td style='padding:10px 0;border-bottom:1px solid #e6eee9;color:#263b33'>")
-            .append("<strong>").append(html(item.get("productName"))).append("</strong><br><span style='color:#718078'>Qty: ")
-            .append(html(item.get("quantity"))).append("</span></td><td align='right' style='padding:10px 0;border-bottom:1px solid #e6eee9;white-space:nowrap'>₹")
-            .append(money(item.get("totalPrice"))).append("</td></tr>");
+        email.append("- ").append(Objects.toString(item.get("productName"), "Item"))
+            .append(" | Qty: ").append(Objects.toString(item.get("quantity"), "1"))
+            .append(" | INR ").append(money(item.get("totalPrice"))).append('\n');
       }
     }
-    if (items.isEmpty()) items.append("<tr><td colspan='2' style='padding:10px 0;color:#718078'>Order items are being prepared.</td></tr>");
-    Object address = "";
+    if (email.toString().endsWith("ITEMS\n")) email.append("Order items are being prepared.\n");
     Object rawAddresses = order.get("addresses");
     if (rawAddresses instanceof List<?> rows) {
       for (Object raw : rows) {
         if (raw instanceof Map<?,?> row && "DELIVERY".equalsIgnoreCase(Objects.toString(row.get("addressType"), ""))) {
-          address = java.util.stream.Stream.of(row.get("addressLine1"), row.get("addressLine2"), row.get("city"), row.get("state"), row.get("postalCode"))
-              .filter(Objects::nonNull).map(Object::toString).filter(value -> !value.isBlank()).map(this::html)
+          String address = java.util.stream.Stream.of(row.get("addressLine1"), row.get("addressLine2"), row.get("city"), row.get("state"), row.get("postalCode"))
+              .filter(Objects::nonNull).map(Object::toString).filter(value -> !value.isBlank())
               .collect(java.util.stream.Collectors.joining(", "));
+          if (!address.isBlank()) email.append("\nDelivery address: ").append(address).append('\n');
           break;
         }
       }
     }
-    String addressBlock = Objects.toString(address, "").isBlank() ? "" : "<tr><td style='padding-top:14px;color:#718078'>Delivery address</td></tr><tr><td style='padding-top:4px;line-height:1.5'>" + address + "</td></tr>";
-    return "<!doctype html><html><body style='margin:0;padding:24px;background:#f2f6f4;font-family:Arial,Helvetica,sans-serif;color:#19332a'>"
-        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0'><tr><td align='center'><table role='presentation' width='600' cellspacing='0' cellpadding='0' style='max-width:600px;width:100%;background:#fff;border:1px solid #e1e9e5'>"
-        + "<tr><td style='padding:24px 28px;background:#087451;color:#fff'><div style='font-size:13px;font-weight:bold;letter-spacing:2px'>AHAARA</div><h1 style='font-size:23px;margin:10px 0 4px'>Delivery verification code</h1><div style='font-size:14px;color:#ddf5e9'>Your order is on its way.</div></td></tr>"
-        + "<tr><td style='padding:24px 28px'><p style='margin:0 0 16px;line-height:1.6'>Give this code to the delivery partner only after you receive your order.</p><div style='padding:18px;text-align:center;background:#eff8f3;border:1px solid #cfe7da;border-radius:8px;font-size:32px;font-weight:bold;letter-spacing:8px;color:#087451'>" + html(code) + "</div><p style='margin:12px 0 20px;color:#718078;font-size:13px'>This code expires in 15 minutes. Never share it before your order arrives.</p>"
-        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='font-size:14px;line-height:1.6'><tr><td>Order number</td><td align='right'><strong>" + orderNumber + "</strong></td></tr><tr><td style='padding-top:8px'>Order total</td><td align='right' style='padding-top:8px'><strong>₹" + money(order.get("totalAmount")) + " INR</strong></td></tr>"
-        + addressBlock + "</table><h2 style='font-size:16px;margin:22px 0 8px'>Order items</h2><table role='presentation' width='100%' cellspacing='0' cellpadding='0'>" + items + "</table><p style='margin:22px 0 0;font-size:14px'>Thank you,<br>Ahaara Support</p></td></tr>"
-        + "<tr><td style='padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px'>This is an automatic delivery verification email from Ahaara.</td></tr></table></td></tr></table></body></html>";
+    return email.append("\nThank you,\nAhaara Support\n\n")
+        .append("This is an automatic delivery verification email from Ahaara.\n").toString();
   }
 
   private boolean sendNotification(UUID customerId, UUID orderId, String notificationType, String channel, String recipient,
@@ -229,6 +226,9 @@ public class DeliveryOperationsController {
       try { tracking=trackingEvents(shipment.get("id")); }
       catch(org.springframework.web.client.RestClientResponseException ex) { tracking=List.of(); }
       row.put("trackingEvents",tracking);
+      tracking.stream().filter(event -> Objects.toString(event.get(DESCRIPTION), "").startsWith("Delivery cancelled by partner: "))
+          .max(Comparator.comparing(event -> instant(event.get(EVENT_TIME)), Comparator.nullsFirst(Comparator.naturalOrder())))
+          .ifPresent(event -> row.put("deliveryCancelReason", Objects.toString(event.get(DESCRIPTION), "").substring("Delivery cancelled by partner: ".length())));
       addDeliveryAcceptedAt(row,tracking,shipment);
       try {
         Map<String,Object> customer=jdbc.queryForMap(
@@ -331,7 +331,7 @@ public class DeliveryOperationsController {
         return;
       }
       case "START" -> {next=OUT_FOR_DELIVERY;description="Order is out for delivery.";}
-      case "CANCEL" -> {if(request.reason()==null||request.reason().isBlank()){throw invalid("A cancellation reason is required.");}next=state.equals(OUT_FOR_DELIVERY)?FAILED:"CANCELLED";description="Delivery cancelled by partner: "+request.reason();}
+      case "CANCEL" -> {if(request.reason()==null||request.reason().isBlank()){throw invalid("A cancellation reason is required.");}next="CANCELLED";description="Delivery cancelled by partner: "+request.reason().trim();}
       case "VERIFY" -> {
         if(!OUT_FOR_DELIVERY.equals(state)){throw invalid("Start delivery before verifying the OTP.");}
         var checks=jdbc.queryForList("SELECT * FROM delivery_verifications WHERE order_id=? AND partner_id=? AND consumed=0 AND expires_at>CURRENT_TIMESTAMP FOR UPDATE",orderId.toString(),Long.valueOf(profiles.me(auth).get("id").toString()));
@@ -386,28 +386,25 @@ public class DeliveryOperationsController {
   }
 
   private String deliveryCompletedEmail(Map<String,Object> order, UUID orderId) {
-    String orderNumber = html(order.get("orderNumber") == null ? orderId : order.get("orderNumber"));
+    String orderNumber = Objects.toString(order.get("orderNumber"), orderId.toString());
+    StringBuilder email = new StringBuilder();
+    email.append("AHAARA\nYOUR ORDER WAS DELIVERED\n\n")
+        .append("Your order has been handed over and confirmed using the delivery verification code.\n\n")
+        .append("ORDER DETAILS\n")
+        .append("Order number: ").append(orderNumber).append('\n')
+        .append("Order total: INR ").append(money(order.get("totalAmount"))).append("\n\n")
+        .append("ITEMS\n");
     Object rawItems = order.get("items");
-    StringBuilder items = new StringBuilder();
     if (rawItems instanceof List<?> rows) {
       for (Object raw : rows) {
         if (!(raw instanceof Map<?,?> item)) continue;
-        items.append("<tr><td style='padding:10px 0;border-bottom:1px solid #e6eee9'>")
-            .append("<strong>").append(html(item.get("productName"))).append("</strong><br>")
-            .append("<span style='color:#718078'>Qty: ").append(html(item.get("quantity")))
-            .append("</span></td><td align='right' style='padding:10px 0;border-bottom:1px solid #e6eee9'>₹")
-            .append(money(item.get("totalPrice"))).append("</td></tr>");
+        email.append("- ").append(Objects.toString(item.get("productName"), "Item"))
+            .append(" | Qty: ").append(Objects.toString(item.get("quantity"), "1"))
+            .append(" | INR ").append(money(item.get("totalPrice"))).append('\n');
       }
     }
-    if (items.isEmpty()) items.append("<tr><td style='padding:10px 0;color:#718078'>Order items are listed in your account.</td></tr>");
-    return "<!doctype html><html><body style='margin:0;padding:24px;background:#f2f6f4;font-family:Arial,Helvetica,sans-serif;color:#19332a'>"
-        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0'><tr><td align='center'><table role='presentation' width='600' cellspacing='0' cellpadding='0' style='max-width:600px;width:100%;background:#fff;border:1px solid #e1e9e5'>"
-        + "<tr><td style='padding:24px 28px;background:#087451;color:#fff'><div style='font-size:13px;font-weight:bold;letter-spacing:2px'>AHAARA</div><h1 style='font-size:23px;margin:10px 0 4px'>Your order was delivered</h1><div style='font-size:14px;color:#ddf5e9'>Delivery was verified successfully.</div></td></tr>"
-        + "<tr><td style='padding:24px 28px'><p style='margin:0 0 20px;line-height:1.6'>Hi there,<br>Your order has been handed over and confirmed using the delivery verification code.</p>"
-        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='font-size:14px;line-height:1.8'><tr><td>Order number</td><td align='right'><strong>" + orderNumber + "</strong></td></tr><tr><td>Order ID</td><td align='right' style='word-break:break-all'>" + html(orderId) + "</td></tr><tr><td>Order total</td><td align='right'><strong>₹" + money(order.get("totalAmount")) + " INR</strong></td></tr></table>"
-        + "<h2 style='font-size:16px;margin:24px 0 8px'>Items in your order</h2><table role='presentation' width='100%' cellspacing='0' cellpadding='0'>" + items + "</table>"
-        + "<p style='margin:24px 0 0;font-size:14px;line-height:1.6'>Thank you for shopping with Ahaara.<br>Ahaara Support</p></td></tr>"
-        + "<tr><td style='padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px'>This is an automatic delivery confirmation from Ahaara.</td></tr></table></td></tr></table></body></html>";
+    if (email.toString().endsWith("ITEMS\n")) email.append("See item details in your Ahaara account.\n");
+    return email.append("\nThank you for shopping with Ahaara.\nAhaara Support\n").toString();
   }
 
   @PostMapping("/me/orders/{orderId}/otp")

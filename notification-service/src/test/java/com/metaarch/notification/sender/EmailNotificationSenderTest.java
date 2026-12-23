@@ -84,8 +84,25 @@ class EmailNotificationSenderTest {
 
     var captor = org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
     verify(mail).send(captor.capture());
+    captor.getValue().saveChanges();
     assertThat(captor.getValue().getContentType()).contains("text/html");
     assertThat(captor.getValue().getContent().toString()).contains("Order confirmed");
+  }
+
+  @Test void htmlDocumentUsesHtmlMimeTypeEvenWhenNotificationTypeIsGeneric() throws Exception {
+    JavaMailSender mail = mock(JavaMailSender.class);
+    when(mail.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
+    String html = "<!doctype html><html><body><h1>Your order was delivered</h1></body></html>";
+    Notification notification = new Notification(UUID.randomUUID(), UUID.randomUUID(), NotificationType.ORDER_STATUS_UPDATED,
+        NotificationChannel.EMAIL, "customer@example.com", "Your order was delivered | Ahaara", html, UUID.randomUUID());
+
+    new EmailNotificationSender(mail, "support@ahaara.co").send(notification);
+
+    var captor = org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
+    verify(mail).send(captor.capture());
+    captor.getValue().saveChanges();
+    assertThat(captor.getValue().getContentType()).contains("text/html");
+    assertThat(captor.getValue().getContent().toString()).contains("Your order was delivered");
   }
 
   private static Notification notification() {

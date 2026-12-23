@@ -8,6 +8,8 @@ import com.metaarch.notification.common.PageResponse;
 import com.metaarch.notification.exception.*;
 import com.metaarch.notification.sender.NotificationSender;
 import com.metaarch.notification.sender.EmailDeliveryException;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailSendException;
 import com.metaarch.notification.template.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,7 +57,8 @@ public class NotificationService {
     Instant now=Instant.now();
     List<Notification> notifications = request.recipients().stream().distinct()
       .map(recipient -> new Notification(recipient.id(), null, request.notificationType(), recipient.channel(),
-        recipient.recipient(), request.subject(), request.message(), null,
+        recipient.recipient(), recipient.channel()==NotificationChannel.EMAIL ? emailSubject(request.subject()) : request.subject(),
+        recipient.channel()==NotificationChannel.EMAIL ? broadcastEmailBody(request.subject(),request.message()) : request.message(), null,
         request.scheduledAt()!=null?request.scheduledAt():recipient.channel()==NotificationChannel.EMAIL?now:null))
       .toList();
     List<Notification> saved=repository.saveAll(notifications);
@@ -67,6 +70,24 @@ public class NotificationService {
     }
     meterRegistry.counter("notifications.broadcast.created", "type", request.notificationType().name()).increment(saved.size());
     return saved.size();
+  }
+
+  private String emailSubject(String subject) {
+    String value=Objects.toString(subject, "").trim();
+    return value.regionMatches(true,0,"Ahaara:",0,7) ? value : "Ahaara: " + value;
+  }
+
+  private String broadcastEmailBody(String subject,String message) {
+    String heading=Objects.toString(subject, "Ahaara notification").trim();
+    String content=Objects.toString(message, "").trim()
+        .replaceAll("(?i)<br\\s*/?>", "\\n")
+        .replaceAll("(?i)</(p|div|h[1-6]|li|tr)>", "\\n")
+        .replaceAll("<[^>]*>", "")
+        .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
+        .replace("&gt;", ">").replace("&quot;", "\\\"").replace("&#39;", "'")
+        .replaceAll("\\n{3,}", "\\n\\n").trim();
+    return "AHAARA\\n" + heading + "\\n\\n" + content
+        + "\\n\\nThank you,\\nAhaara Support\\nThis email was sent because you have an Ahaara account.";
   }
 
   @Transactional
@@ -240,9 +261,25 @@ public class NotificationService {
       notification.markSent(Instant.now());
       meterRegistry.counter("notifications.sent", CHANNEL_TAG, notification.getChannel().name()).increment();
     } catch (RuntimeException ex) {
-      notification.markFailed(ex instanceof EmailDeliveryException ? "Email delivery failed" : "Notification delivery failed");
+      notification.markFailed(deliveryFailureReason(notification, ex));
       meterRegistry.counter(NOTIFICATIONS_FAILED, CHANNEL_TAG, notification.getChannel().name()).increment();
     }
+  }
+
+  private String deliveryFailureReason(Notification notification, RuntimeException error) {
+    if (notification.getChannel() != NotificationChannel.EMAIL) return "Notification could not be delivered by the configured channel.";
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof MailAuthenticationException) {
+        return "Email provider authentication failed. Check the SMTP username and password.";
+      }
+      if (cause instanceof MailSendException) {
+        return "The email provider rejected the message. Check the recipient, verified sender, and provider limits.";
+      }
+    }
+    if (error instanceof EmailDeliveryException) {
+      return "Email delivery failed. Check the SMTP configuration and notification-service logs.";
+    }
+    return "Notification delivery failed. Check the notification-service logs.";
   }
 
   private RenderedTemplate render(NotificationType type, NotificationChannel channel, Map<String, ?> values) {

@@ -89,8 +89,22 @@ public class NotificationService {
         .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
         .replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
         .replaceAll("\n{3,}", "\n\n").trim();
-    return "AHAARA\n" + heading + "\n\n" + content
-        + "\n\nThank you,\nAhaara Support\nThis email was sent because you have an Ahaara account.";
+    String safeHeading=escapeHtml(heading);
+    String safeContent=escapeHtml(content).replace("\r\n", "\n").replace("\n", "<br>");
+    return "<!doctype html><html lang=\"en\"><body style=\"margin:0;padding:24px;background:#f5f7f5;font-family:Arial,Helvetica,sans-serif;color:#20332b\">"
+        + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"center\">"
+        + "<table role=\"presentation\" width=\"600\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:600px;width:100%;background:#ffffff;border:1px solid #e2ebe5;border-radius:12px;overflow:hidden\">"
+        + "<tr><td style=\"padding:22px 28px;background:#087451;color:#ffffff\"><div style=\"font-size:13px;font-weight:bold;letter-spacing:2px\">AHAARA</div><div style=\"font-size:13px;margin-top:5px;color:#e5f4ec\">SPICES &amp; PICKLES</div></td></tr>"
+        + "<tr><td style=\"padding:28px\"><h1 style=\"margin:0 0 18px;font-size:24px;line-height:1.3;color:#153d2f\">" + safeHeading + "</h1>"
+        + "<div style=\"font-size:16px;line-height:1.7;color:#34443b\">" + safeContent + "</div>"
+        + "<p style=\"margin:28px 0 0;font-size:14px;line-height:1.6;color:#52645a\">Thank you,<br><strong>Ahaara Support</strong><br><a href=\"mailto:support@ahaara.co\" style=\"color:#087451\">support@ahaara.co</a></p></td></tr>"
+        + "<tr><td style=\"padding:14px 28px;background:#f6faf7;color:#718078;font-size:12px\">Ahaara · Authentic taste, thoughtfully made.</td></tr>"
+        + "</table></td></tr></table></body></html>";
+  }
+
+  private String escapeHtml(String value) {
+    return Objects.toString(value, "").replace("&", "&amp;").replace("<", "&lt;")
+        .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
   }
 
   @Transactional

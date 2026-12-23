@@ -816,6 +816,13 @@ if ((needs_sync)); then
         if contains_service notification-service; then
             provision_notification_schema
         fi
+        # Org Access writes customer delivery OTP notifications through the
+        # notification service. Keep that schema current even when an
+        # operator restarts only Org Access, otherwise the notification API
+        # can return 500 while older notification columns/checks remain.
+        if contains_service Ecom-Org-access; then
+            provision_notification_schema
+        fi
         if contains_service fulfillment-service; then
             provision_fulfillment_schema
         fi
@@ -866,6 +873,9 @@ if contains_service Ecom-Org-access && ((!needs_sync)) && ((mysql_available)); t
         printf '\n'
         export MYSQL_PASSWORD
     fi
+    # A targeted Org Access restart does not enter the HTTP-sync preflight
+    # above, but it still writes delivery OTP/customer notifications there.
+    provision_notification_schema
     provision_org_access_schema
 fi
 

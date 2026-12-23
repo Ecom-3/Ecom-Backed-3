@@ -163,13 +163,13 @@ public class DeliveryOperationsController {
         + "<tr><td style='padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px'>This is an automatic delivery verification email from Ahaara.</td></tr></table></td></tr></table></body></html>";
   }
 
-  private boolean sendOtpNotification(UUID customerId, UUID orderId, String channel, String recipient,
+  private boolean sendNotification(UUID customerId, UUID orderId, String notificationType, String channel, String recipient,
       String subject, String message) {
     try {
       Map<String,Object> request = new LinkedHashMap<>();
       request.put("customerId", customerId);
       request.put("orderId", orderId);
-      request.put("notificationType", "DELIVERY_OTP");
+      request.put("notificationType", notificationType);
       request.put("channel", channel);
       request.put("recipient", recipient);
       request.put("subject", subject);
@@ -185,9 +185,13 @@ public class DeliveryOperationsController {
       return sent != null && "SENT".equalsIgnoreCase(Objects.toString(sent.get("status"), ""));
     } catch (RuntimeException ex) {
       if (ex instanceof org.springframework.web.client.RestClientResponseException responseFailure) {
-        log.warn("Delivery OTP notification request failed. orderId={}, channel={}, status={}", orderId, channel, responseFailure.getStatusCode().value());
+        String responseBody = responseFailure.getResponseBodyAsString();
+        if (responseBody.length() > 500) responseBody = responseBody.substring(0, 500);
+        log.warn("Customer notification request failed. orderId={}, type={}, channel={}, status={}, response={}",
+            orderId, notificationType, channel, responseFailure.getStatusCode().value(), responseBody);
       } else {
-        log.warn("Delivery OTP notification request failed. orderId={}, channel={}, errorType={}", orderId, channel, ex.getClass().getSimpleName());
+        log.warn("Customer notification request failed. orderId={}, type={}, channel={}, errorType={}",
+            orderId, notificationType, channel, ex.getClass().getSimpleName());
       }
       return false;
     }
@@ -336,6 +340,7 @@ public class DeliveryOperationsController {
         if(request.otp()==null||!passwords.matches(request.otp(),String.valueOf(checks.getFirst().get("code_hash")))){throw invalid("Incorrect delivery OTP.");}
         shipments.post().uri(shipmentsPath+id+"/complete-delivery").retrieve().toBodilessEntity();
         jdbc.update("UPDATE delivery_verifications SET consumed=1 WHERE order_id=?",orderId.toString());
+        sendDeliveryCompletedNotifications(orderId);
         return;
       }
       default -> throw invalid("Unknown delivery action.");
@@ -343,6 +348,68 @@ public class DeliveryOperationsController {
     if(!next.equals(state)) changeShipmentStatus(shipment,orderId,next,auth);
     recordTracking(shipment,orderId,auth,next,String.valueOf(profiles.me(auth).get("store")),description);
   }
+
+  private void sendDeliveryCompletedNotifications(UUID orderId) {
+    try {
+      Map<String,Object> order = Objects.requireNonNull(get(orders, orderPath + orderId));
+      UUID customerId = UUID.fromString(String.valueOf(order.get(CUSTOMER_ID)));
+      String orderNumber = Objects.toString(order.get("orderNumber"), orderId.toString());
+      String subject = "Your order was delivered | Ahaara";
+      String message = "Your order " + orderNumber + " was delivered and confirmed using your delivery OTP. Thank you for shopping with Ahaara.";
+      boolean appRecorded = sendNotification(customerId, orderId, "SHIPMENT_DELIVERED", "PUSH", null, subject, message);
+      String customerEmail = customerEmail(customerId, orderId);
+      boolean emailSent = customerEmail != null && !customerEmail.isBlank()
+          && sendNotification(customerId, orderId, "SHIPMENT_DELIVERED", "EMAIL", customerEmail,
+              subject, deliveryCompletedEmail(order, orderId));
+      if (!appRecorded && !emailSent) {
+        log.error("Delivery completed but customer notification and email could not be recorded. orderId={}", orderId);
+      }
+    } catch (RuntimeException ex) {
+      log.error("Delivery completed but customer confirmation could not be sent. orderId={}, errorType={}",
+          orderId, ex.getClass().getSimpleName());
+    }
+  }
+
+  private String customerEmail(UUID customerId, UUID orderId) {
+    try {
+      return jdbc.queryForObject("SELECT email FROM app_customers WHERE id=UNHEX(REPLACE(?,'-',''))",
+          String.class, customerId.toString());
+    } catch (org.springframework.dao.EmptyResultDataAccessException ignored) {
+      try {
+        return jdbc.queryForObject("SELECT u.email FROM customers c JOIN users u ON u.id=c.user_id WHERE c.id=UNHEX(REPLACE(?,'-',''))",
+            String.class, customerId.toString());
+      } catch (org.springframework.dao.EmptyResultDataAccessException missing) {
+        log.warn("No customer email is registered for delivery confirmation. orderId={}", orderId);
+        return null;
+      }
+    }
+  }
+
+  private String deliveryCompletedEmail(Map<String,Object> order, UUID orderId) {
+    String orderNumber = html(order.get("orderNumber") == null ? orderId : order.get("orderNumber"));
+    Object rawItems = order.get("items");
+    StringBuilder items = new StringBuilder();
+    if (rawItems instanceof List<?> rows) {
+      for (Object raw : rows) {
+        if (!(raw instanceof Map<?,?> item)) continue;
+        items.append("<tr><td style='padding:10px 0;border-bottom:1px solid #e6eee9'>")
+            .append("<strong>").append(html(item.get("productName"))).append("</strong><br>")
+            .append("<span style='color:#718078'>Qty: ").append(html(item.get("quantity")))
+            .append("</span></td><td align='right' style='padding:10px 0;border-bottom:1px solid #e6eee9'>₹")
+            .append(money(item.get("totalPrice"))).append("</td></tr>");
+      }
+    }
+    if (items.isEmpty()) items.append("<tr><td style='padding:10px 0;color:#718078'>Order items are listed in your account.</td></tr>");
+    return "<!doctype html><html><body style='margin:0;padding:24px;background:#f2f6f4;font-family:Arial,Helvetica,sans-serif;color:#19332a'>"
+        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0'><tr><td align='center'><table role='presentation' width='600' cellspacing='0' cellpadding='0' style='max-width:600px;width:100%;background:#fff;border:1px solid #e1e9e5'>"
+        + "<tr><td style='padding:24px 28px;background:#087451;color:#fff'><div style='font-size:13px;font-weight:bold;letter-spacing:2px'>AHAARA</div><h1 style='font-size:23px;margin:10px 0 4px'>Your order was delivered</h1><div style='font-size:14px;color:#ddf5e9'>Delivery was verified successfully.</div></td></tr>"
+        + "<tr><td style='padding:24px 28px'><p style='margin:0 0 20px;line-height:1.6'>Hi there,<br>Your order has been handed over and confirmed using the delivery verification code.</p>"
+        + "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='font-size:14px;line-height:1.8'><tr><td>Order number</td><td align='right'><strong>" + orderNumber + "</strong></td></tr><tr><td>Order ID</td><td align='right' style='word-break:break-all'>" + html(orderId) + "</td></tr><tr><td>Order total</td><td align='right'><strong>₹" + money(order.get("totalAmount")) + " INR</strong></td></tr></table>"
+        + "<h2 style='font-size:16px;margin:24px 0 8px'>Items in your order</h2><table role='presentation' width='100%' cellspacing='0' cellpadding='0'>" + items + "</table>"
+        + "<p style='margin:24px 0 0;font-size:14px;line-height:1.6'>Thank you for shopping with Ahaara.<br>Ahaara Support</p></td></tr>"
+        + "<tr><td style='padding:14px 28px;background:#f6faf8;color:#718078;font-size:11px'>This is an automatic delivery confirmation from Ahaara.</td></tr></table></td></tr></table></body></html>";
+  }
+
   @PostMapping("/me/orders/{orderId}/otp")
   @PreAuthorize("hasRole('DELIVERY_PARTNER')")
   @Transactional
@@ -356,22 +423,16 @@ public class DeliveryOperationsController {
     String orderNumber=Objects.toString(order.get("orderNumber"),orderId.toString());
     String subject="Delivery verification code for "+orderNumber;
     String appMessage="Your delivery verification code for order "+orderNumber+" is "+code+". Share it with the delivery partner only after you receive your order. It expires in 15 minutes.";
-    boolean notificationDelivered=sendOtpNotification(customerId,orderId,"PUSH",null,subject,appMessage);
-    String customerEmail=null;
-    try {
-      customerEmail=jdbc.queryForObject("SELECT email FROM app_customers WHERE id=UNHEX(REPLACE(?,'-',''))",String.class,customerId.toString());
-    } catch (org.springframework.dao.EmptyResultDataAccessException ignored) {
-      try {
-        customerEmail=jdbc.queryForObject("SELECT u.email FROM customers c JOIN users u ON u.id=c.user_id WHERE c.id=UNHEX(REPLACE(?,'-',''))",String.class,customerId.toString());
-      } catch (org.springframework.dao.EmptyResultDataAccessException legacyAccountMissing) {
-        log.warn("No customer email is registered for delivery OTP. orderId={}",orderId);
-      }
-    } catch (org.springframework.dao.DataAccessException lookupFailure) {
+    boolean notificationDelivered=sendNotification(customerId,orderId,"DELIVERY_OTP","PUSH",null,subject,appMessage);
+    String customerEmail;
+    try { customerEmail=customerEmail(customerId,orderId); }
+    catch (org.springframework.dao.DataAccessException lookupFailure) {
       log.warn("Customer email lookup failed for delivery OTP. orderId={}",orderId);
+      customerEmail=null;
     }
     boolean emailDelivered=false;
     if(customerEmail!=null&&!customerEmail.isBlank()) {
-      emailDelivered=sendOtpNotification(customerId,orderId,"EMAIL",customerEmail,subject,deliveryOtpEmail(order,code));
+      emailDelivered=sendNotification(customerId,orderId,"DELIVERY_OTP","EMAIL",customerEmail,subject,deliveryOtpEmail(order,code));
     }
     if(!notificationDelivered&&!emailDelivered) {
       jdbc.update("DELETE FROM delivery_verifications WHERE order_id=? AND partner_id=?",orderId.toString(),Long.valueOf(profiles.me(auth).get("id").toString()));

@@ -11,7 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class StoreService {
   private final StoreRepository stores;
-  public StoreService(StoreRepository stores) { this.stores = stores; }
+  private final StoreDeliveryZoneRepository deliveryZones;
+  public StoreService(StoreRepository stores, StoreDeliveryZoneRepository deliveryZones) {
+    this.stores = stores;
+    this.deliveryZones = deliveryZones;
+  }
 
   @Transactional
   public StoreResponse create(StoreRequest request) {
@@ -25,25 +29,25 @@ public class StoreService {
     if (stores.existsByNameIgnoreCase(clean(request.name()))) throw new ConflictException("Store name already exists");
     Store store = new Store(id);
     apply(store, request, authorizedLocation);
-    return StoreResponse.from(stores.save(store));
+    return response(stores.save(store));
   }
 
   @Transactional(readOnly = true)
   public List<StoreResponse> list(Boolean active) {
     List<Store> result = (active == null ? stores.findAll() : stores.findByActive(active)).stream()
         .filter(store -> !store.getId().startsWith("location-")).toList();
-    return result.stream().map(StoreResponse::from).toList();
+    return result.stream().map(this::response).toList();
   }
 
   @Transactional(readOnly = true)
   public List<StoreResponse> listLocations(Boolean active) {
     return (active == null ? stores.findAll() : stores.findByActive(active)).stream()
         .filter(store -> store.getId().startsWith("location-"))
-        .map(StoreResponse::from).toList();
+        .map(this::response).toList();
   }
 
   @Transactional(readOnly = true)
-  public StoreResponse get(String id) { return StoreResponse.from(find(id)); }
+  public StoreResponse get(String id) { return response(find(id)); }
 
   @Transactional
   public StoreResponse update(String id, StoreRequest request) {
@@ -51,7 +55,17 @@ public class StoreService {
     String name = clean(request.name());
     if (stores.existsByNameIgnoreCaseAndIdNot(name, id)) throw new ConflictException("Store name already exists");
     apply(store, request, request.location());
-    return StoreResponse.from(store);
+    return response(store);
+  }
+
+  private StoreResponse response(Store store) {
+    StoreDeliveryZone nearestActiveZone = deliveryZones.findByStoreIdOrderByMinRadiusKmAsc(store.getId()).stream()
+        .filter(zone -> "Active".equalsIgnoreCase(zone.getStatus()))
+        .filter(zone -> zone.getEstimatedDeliveryMin() != null || zone.getEstimatedDeliveryMax() != null)
+        .findFirst().orElse(null);
+    return StoreResponse.from(store,
+        nearestActiveZone == null ? null : nearestActiveZone.getEstimatedDeliveryMin(),
+        nearestActiveZone == null ? null : nearestActiveZone.getEstimatedDeliveryMax());
   }
 
   @Transactional

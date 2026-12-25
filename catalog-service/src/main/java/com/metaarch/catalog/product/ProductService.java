@@ -58,7 +58,10 @@ import java.util.UUID; import java.util.*; import com.metaarch.catalog.category.
  }
  @Transactional public ProductResponse updateForStoreManager(UUID id,ProductRequest request,Boolean available,Authentication auth){
   requireManageStoreManagerProduct(auth,id); String storeId=requiredStoreManagerStore(auth); Store store=requireAssignedStore(auth,storeId);
-  Product product=find(id); unique(request.slug(),request.sku(),id); product.setCategory(categories.find(request.categoryId()));
+  Product product=find(id);
+  if(product.getOwnerStoreId()==null || !storeId.equalsIgnoreCase(product.getOwnerStoreId()))
+   throw new AccessDeniedException("Only products created for your assigned store can be edited. Super Admin products can only be changed through their store listing.");
+  unique(request.slug(),request.sku(),id); product.setCategory(categories.find(request.categoryId()));
   List<StoreProduct> existing=storeProducts.findByProductId(id);
   if(existing.stream().anyMatch(mapping->!storeId.equalsIgnoreCase(mapping.getStoreId())))
     throw new AccessDeniedException("Product has assignments outside your store.");
@@ -82,7 +85,10 @@ import java.util.UUID; import java.util.*; import com.metaarch.catalog.category.
   requireManageStoreManagerProduct(auth,id); String storeId=requiredStoreManagerStore(auth);
   List<StoreProduct> mappings=storeProducts.findByProductId(id);
   if(mappings.stream().anyMatch(mapping->!storeId.equals(mapping.getStoreId()))) throw new AccessDeniedException("Product has assignments outside your store.");
-  Product product=find(id); storeProducts.deleteByProductId(id); images.deleteByProductId(id); variants.deleteByProductId(id); products.delete(product);
+  Product product=find(id);
+  if(product.getOwnerStoreId()==null || !storeId.equalsIgnoreCase(product.getOwnerStoreId()))
+   throw new AccessDeniedException("Super Admin products cannot be deleted by a Store Manager. Remove the product from your store listing instead.");
+  storeProducts.deleteByProductId(id); images.deleteByProductId(id); variants.deleteByProductId(id); products.delete(product);
  }
  @Transactional public ProductResponse updateForLocation(UUID id,ProductRequest request,List<String> requestedStores,Boolean available,Authentication auth){
   requireManageLocationProduct(auth,id); String location=requiredLocation(auth); Set<String> selected=validateLocationStores(auth,requestedStores);

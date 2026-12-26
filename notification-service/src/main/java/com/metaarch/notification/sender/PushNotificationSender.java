@@ -9,6 +9,9 @@ public class PushNotificationSender implements NotificationSender {
   private static final Logger log = LoggerFactory.getLogger(PushNotificationSender.class);
   public NotificationChannel channel() { return NotificationChannel.PUSH; }
   public void send(Notification notification) {
-    log.info("[DEMO PUSH] customerId={}, orderId={}, recipient={}, subject={}, message={}", notification.getCustomerId(), notification.getOrderId(), notification.getRecipient(), notification.getSubject(), notification.getMessage());
+    // Do not write message contents to logs: delivery OTPs and customer data
+    // can be present in notification bodies.
+    log.info("[APP INBOX] notificationId={}, customerId={}, orderId={}, type={}",
+        notification.getId(), notification.getCustomerId(), notification.getOrderId(), notification.getNotificationType());
   }
 }
